@@ -1,0 +1,239 @@
+"""End-to-end tests: a headless Wayland desktop, simulated controller reports in,
+real key events out. Needs sway and grim. Screenshots go to build/shots."""
+import os, shutil, signal, struct, subprocess, sys, tempfile, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.environ.get("DECKBOARD_BIN", os.path.join(ROOT, "build/deckboard"))
+POINTER = os.path.join(ROOT, "build/test-pointer")
+SHOTS = os.path.join(ROOT, "build/shots")
+os.makedirs(SHOTS, exist_ok=True)
+T = tempfile.mkdtemp(prefix="deckboard-test-")
+os.chmod(T, 0o700)
+P = lambda n: os.path.join(T, n)
+
+BITS = dict(R2=0, L2=1, R1=2, L1=3, Y=4, B=5, X=6, A=7, UP=8, RIGHT=9, LEFT=10, DOWN=11, STEAM=13,
+            MENU=14, L5=15, R5=16, LCLICK=17, RCLICK=18, LTOUCH=19, RTOUCH=20, L3=22, L4=41, R4=42)
+NAMES = {1: "Esc", 14: "Bksp", 15: "Tab", 28: "Enter", 29: "Ctrl", 42: "Shift", 56: "Alt", 57: "Space", 58: "Caps",
+         100: "AltGr", 103: "Up", 105: "Left", 106: "Right", 108: "Down", 125: "Meta"}
+for row, first in (("1234567890-=", 2), ("qwertyuiop[]", 16), ("asdfghjkl;'`", 30), ("\\zxcvbnm,./", 43)):
+    for i, ch in enumerate(row):
+        NAMES[first + i] = ch
+
+env = dict(os.environ, XDG_RUNTIME_DIR=T, HOME=T, XDG_CONFIG_HOME=P("cfg"), WLR_BACKENDS="headless",
+           WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman", DECKBOARD_TEST_HID=P("hid"),
+           DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"), DECKBOARD_TEST_STEAM=P("steam"))
+fails = 0
+
+def check(name, got, want):
+    global fails
+    ok = got == want
+    fails += not ok
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"\n     got  {got}\n     want {want}"), flush=True)
+
+class Desk:
+    def __init__(self, layout="us", size="1280x800", scale="1", config="", group=None):
+        for n in ("keys", "reports", "steam", "hid"):
+            if os.path.exists(P(n)): os.unlink(P(n))
+        os.makedirs(P("cfg/deckboard"), exist_ok=True)
+        open(P("cfg/deckboard/config"), "w").write(config)
+        os.mkfifo(P("hid"))
+        open(P("keys"), "w").close(); open(P("reports"), "w").close()
+        open(P("sway.conf"), "w").write(
+            f"output HEADLESS-1 mode {size} scale {scale}\noutput * bg #3a6ea5 solid_color\n"
+            f"input * xkb_layout {layout}\nseat seat0 fallback true\ndefault_border none\n")
+        for f in os.listdir(T):
+            if f.startswith(("wayland-", "sway-ipc")): os.unlink(P(f))
+        self.sway = subprocess.Popen(["sway", "-c", P("sway.conf")], env=env, stdout=subprocess.DEVNULL,
+                                     stderr=open(P("sway.log"), "w"))
+        self.wait(lambda: any(f.startswith("sway-ipc") for f in os.listdir(T))
+                  and any(f.startswith("wayland-") and not f.endswith(".lock") for f in os.listdir(T)))
+        self.env = dict(env, WAYLAND_DISPLAY=[f for f in os.listdir(T) if f.startswith("wayland-") and not f.endswith(".lock")][0],
+                        SWAYSOCK=P([f for f in os.listdir(T) if f.startswith("sway-ipc")][0]), XKB_DEFAULT_LAYOUT=layout)
+        if group is not None: self.env["DECKBOARD_TEST_GROUP"] = str(group)
+        self.hid = os.open(P("hid"), os.O_RDWR)
+        self.proc = subprocess.Popen([BIN, "daemon"], env=self.env, stderr=open(P("log"), "a"))
+        time.sleep(.5)
+        self.pos = 0
+        self.held, self.l, self.r, self.stick = set(), None, None, (0, 0)
+    def wait(self, f, t=5):
+        end = time.time() + t
+        while not f():
+            assert time.time() < end, "timeout: " + open(P("sway.log")).read()[-800:]
+            time.sleep(.02)
+    def send(self, settle=.06):
+        bits = sum(1 << BITS[b] for b in self.held)
+        if self.l: bits |= 1 << 19
+        if self.r: bits |= 1 << 20
+        ax = lambda v: int(v * 32767)
+        l, r = self.l or (0, 0), self.r or (0, 0)
+        d = bytes([1, 0, 9, 60]) + struct.pack("<IQ4h", 0, bits, *map(ax, l), *map(ax, r))
+        d = d.ljust(48, b"\0") + struct.pack("<2h", *map(ax, self.stick))
+        os.write(self.hid, d.ljust(64, b"\0"))
+        time.sleep(settle)
+    def down(self, *b): self.held |= set(b); self.send()
+    def up(self, *b): self.held -= set(b); self.send()
+    def tap(self, *b):
+        for x in b: self.down(x); self.up(x)
+    def chord(self): self.down("STEAM"); self.down("X"); self.up("X"); self.up("STEAM"); time.sleep(.15)
+    def left(self, x=None, y=0): self.l = None if x is None else (x, y); self.send()
+    def right(self, x=None, y=0): self.r = None if x is None else (x, y); self.send()
+    def keys(self):
+        """New key events: '+' down, '-' up; a plain tap collapses to its name."""
+        time.sleep(.03)
+        raw = open(P("keys"), "rb").read()[self.pos:]; self.pos += len(raw)
+        ev = []
+        for i in range(0, len(raw), 24):
+            _, _, t, c, v = struct.unpack("<qqHHi", raw[i:i + 24])
+            if t == 1: ev.append(("+" if v else "-") + NAMES.get(c, str(c)))
+        out = []
+        for e in ev:
+            if out and e[0] == "-" and out[-1] == "+" + e[1:]: out[-1] = e[1:]
+            else: out.append(e)
+        return " ".join(out)
+    def pixel(self, x, y):
+        ppm = subprocess.run(["grim", "-t", "ppm", "-g", f"{x},{y} 1x1", "-"], env=self.env, capture_output=True, check=True).stdout
+        return ppm[-3:].hex()
+    def shot(self, name):
+        subprocess.run(["grim", os.path.join(SHOTS, name + ".png")], env=self.env, check=True)
+    def reports(self): return open(P("reports")).read().split()
+    def msg(self, *a): subprocess.run(["swaymsg", *a], env=self.env, check=True, stdout=subprocess.DEVNULL); time.sleep(.1)
+    def visible(self): return self.pixel(3, 797) != "3a6ea5"
+    def close(self):
+        self.proc.send_signal(signal.SIGTERM)
+        code = self.proc.wait(3)
+        self.sway.terminate(); self.sway.wait(5); os.close(self.hid)
+        return code
+
+# Trackpad position that points at panel coordinates (px, py) on a 1280 px panel.
+def L(px, py): return (2 * px / 704 - 1, 1 - 2 * py / 239)
+def R(px, py): return (2 * (px - 576) / 704 - 1, 1 - 2 * py / 239)
+ROW = [26, 73, 120, 167, 214]
+KX = {"q": 130, "a": 160, "w": 215, "l": 900, "p": 970, "b": 640, "1": 90, "=": 1080}
+
+def test_controls():
+    d = Desk()
+    check("hidden at start", d.visible(), False)
+    check("controller untouched while hidden", d.reports(), [])
+    d.chord()
+    check("STEAM+X opens", d.visible(), True)
+    check("opening types nothing", d.keys(), "")
+    check("built-in mouse emulation paused", d.reports()[:2], ["8100", "8706090000470000"])
+    d.shot("us")
+    d.left(*L(KX["w"], ROW[1])); d.right(*R(KX["l"], ROW[2])); time.sleep(.1)
+    check("no stray marks between the two cursors", {d.pixel(655, y) for y in range(664, 700, 2)}, {"0e141b"})
+    d.left(); d.right()
+    d.tap("A"); check("A types the focused key (g)", d.keys(), "g")
+    d.tap("RIGHT", "A"); check("d-pad moves right", d.keys(), "h")
+    d.tap("UP", "A"); k = d.keys(); check("d-pad moves up", k in ("y", "u"), True)
+    d.stick = (0, -1); d.send(); d.stick = (0, 0); d.send(); d.tap("A")
+    check("stick moves down", d.keys() in ("g", "h"), True)
+    d.tap("Y"); check("Y is Space", d.keys(), "Space")
+    d.tap("X"); check("X is Backspace", d.keys(), "Bksp")
+    d.down("X"); time.sleep(.75); d.up("X"); n = d.keys().split()
+    check("holding X repeats", 2 <= len(n) <= 4 and set(n) == {"Bksp"}, True)
+    d.tap("R2"); check("R2 is Enter", d.keys(), "Enter")
+    d.down("L2"); d.shot("us-shift"); d.tap("A"); d.up("L2"); d.tap("A"); k = d.keys().split()
+    check("L2 is Shift only while held", len(k) == 4 and k == ["+Shift", k[3], "-Shift", k[3]], True)
+    d.tap("L3"); d.shot("us-caps"); d.tap("L3"); check("L3 is Caps Lock", d.keys().replace("+", ""), "Caps Caps")
+    d.down("L4"); d.left(*L(*[285, ROW[3]])); d.tap("LCLICK"); d.left(); d.up("L4")
+    check("L4 held is Ctrl", d.keys(), "+Ctrl x -Ctrl")
+    d.down("R4"); d.tap("Y"); d.up("R4"); check("R4 held is Alt", d.keys(), "+Alt Space -Alt")
+    d.tap("R5"); check("R5 is Escape", d.keys(), "Esc")
+    n = len(d.reports()); d.down("B"); time.sleep(.1)
+    check("B closes", d.visible(), False)
+    check("emulation stays paused while B is held", d.reports()[n:].count("8500"), 0)
+    d.up("B"); check("then it is given back", d.reports()[-2:], ["8500", "8e00"])
+    d.tap("A", "Y", "R2"); check("hidden: buttons type nothing", d.keys(), "")
+    d.chord(); d.chord(); check("STEAM+X closes too", d.visible(), False); check("without typing", d.keys(), "")
+    check("quits cleanly", d.close(), 0)
+
+def test_trackpads():
+    d = Desk(); d.chord()
+    d.left(*L(KX["w"], ROW[1])); d.right(*R(KX["l"], ROW[2])); d.shot("us-trackpads")
+    d.tap("LCLICK"); check("left pad click", d.keys(), "w")
+    d.tap("RCLICK"); check("right pad click", d.keys(), "l")
+    d.tap("L2"); check("L2 clicks while the left pad is touched", d.keys(), "w")
+    d.tap("R2"); check("R2 clicks while the right pad is touched", d.keys(), "l")
+    d.down("LCLICK"); d.down("RCLICK"); d.up("LCLICK"); d.up("RCLICK")
+    check("overlapping thumbs keep their order", d.keys(), "w l")
+    d.left(); d.down("L2"); d.tap("RCLICK"); d.up("L2")
+    check("left pad free: L2 is Shift", d.keys(), "+Shift l -Shift")
+    d.right(); d.tap("R2"); check("right pad free: R2 is Enter", d.keys(), "Enter")
+    d.left(-1, 1); d.tap("LCLICK"); check("pad corner reaches the outer key", d.keys(), "`")
+    d.left(*L(60, ROW[3])); d.tap("LCLICK"); d.shot("us-oneshot"); d.left(*L(KX["q"], ROW[1])); d.tap("LCLICK", "LCLICK")
+    check("Shift key applies to one letter", d.keys(), "+Shift q -Shift q")
+    d.left(*L(60, ROW[3])); d.tap("LCLICK", "LCLICK"); d.left(*L(KX["q"], ROW[1])); d.tap("LCLICK", "LCLICK")
+    check("Shift twice locks", d.keys(), "+Shift q -Shift +Shift q -Shift")
+    d.left(*L(60, ROW[3])); d.tap("LCLICK"); d.keys()
+    d.left(*L(KX["1"], ROW[0])); d.down("LCLICK"); time.sleep(.5); d.shot("us-longpress"); d.left(.5, 0); d.up("LCLICK")
+    check("long press picks the alternative", d.keys(), "+Shift 1 -Shift")
+    d.left(); d.right(*R(1230, ROW[4])); d.tap("RCLICK"); time.sleep(.1)
+    check("close key", d.visible(), False)
+    check("haptic ticks were sent", any(r.startswith("8f08") for r in d.reports()), True)
+    d.close()
+
+def test_steam_and_failures():
+    d = Desk(); d.chord(); d.down("L4"); d.keys()
+    open(P("steam"), "w").close(); time.sleep(.5)
+    check("starting Steam closes the keyboard", d.visible(), False)
+    check("held Ctrl is let go", d.keys(), "-Ctrl")
+    check("controller handed back", d.reports()[-1], "8e00")
+    d.held = set(); subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.2)
+    check("does not open while Steam runs", d.visible(), False)
+    fl = [os.readlink(f"/proc/{d.proc.pid}/fd/{f}") for f in os.listdir(f"/proc/{d.proc.pid}/fd")]
+    check("controller closed while Steam runs", P("hid") in fl, False)
+    os.unlink(P("steam")); time.sleep(2.4); d.chord()
+    check("works again after Steam exits", d.visible(), True)
+    subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.2)
+    check("toggle command closes", d.visible(), False)
+    r = subprocess.run([BIN, "daemon"], env=d.env, capture_output=True, text=True)
+    check("second copy refuses", "already running" in r.stderr, True)
+    d.close()
+
+def test_mouse_and_position():
+    d = Desk(config="grips=0\nhaptics=0\n"); d.chord()
+    top = 800 - 239
+    ptr = subprocess.Popen([POINTER], env=d.env, stdin=subprocess.PIPE, text=True); time.sleep(.2)
+    def ev(line): ptr.stdin.write(line + "\n"); ptr.stdin.flush(); time.sleep(.08)
+    def click(x, y): ev(f"m {x} {top + y}"); ev("d"); ev("u")
+    click(KX["a"], ROW[2]); check("mouse click", d.keys(), "a")
+    click(1010, ROW[4]); check("arrow key", d.keys(), "Right")
+    click(1130, ROW[4]); check("Paste sends Ctrl+V", d.keys(), "+Ctrl v -Ctrl")
+    ev("m 640 50")
+    d.tap("L4"); check("grips can be turned off", d.keys(), "")
+    d.tap("MENU"); time.sleep(.15); check("menu button moves it to the top", (d.pixel(3, 3) != "3a6ea5", d.visible()), (True, False))
+    ptr.stdin.close(); ptr.wait(3)
+    check("haptics can be turned off", any(r.startswith("8f") for r in d.reports()), False)
+    d.close()
+
+def test_czech():
+    d = Desk("us,cz", group=1); d.chord(); d.shot("cz")
+    d.left(*L(KX["1"], ROW[0])); d.tap("LCLICK"); check("key codes stay physical", d.keys(), "1")
+    d.close()
+
+def test_big_monitor():
+    d = Desk(size="2560x1440", scale="1.25"); before = d.pixel(100, 1100); d.chord(); d.shot("monitor-1.25x")
+    check("sides are transparent", d.pixel(100, 1100), before)
+    check("panel is centred", d.pixel(386, 1150), "23262e")
+    d.close()
+
+if __name__ == "__main__" and len(sys.argv) < 2:
+    # each group has its own desktop, so they can run side by side
+    jobs = [subprocess.Popen([sys.executable, __file__, n[5:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            for n in list(globals()) if n.startswith("test_")]
+    for j in jobs: print(j.communicate()[0], end="")
+    bad = [j for j in jobs if j.returncode]
+    print("\n=== " + (f"{len(bad)} GROUPS FAILED" if bad else "ALL PASSED"))
+    sys.exit(bool(bad))
+elif __name__ == "__main__":
+    try:
+        for name, f in list(globals().items()):
+            if name.startswith("test_") and (len(sys.argv) < 2 or sys.argv[1] in name):
+                print("--", name[5:]); f()
+    finally:
+        subprocess.run(["pkill", "-P", str(os.getpid())])
+        log = open(P("log")).read() if os.path.exists(P("log")) else ""
+        if log: print("log:", log[:1500])
+        shutil.rmtree(T, ignore_errors=True)
+    print("FAILED:" if fails else "all passed", fails or "")
+    sys.exit(bool(fails))

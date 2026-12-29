@@ -1,0 +1,33 @@
+VERSION := $(shell cat VERSION)
+PKGS := wayland-client cairo pangocairo fontconfig xkbcommon
+CFLAGS ?= -O2 -g
+CFLAGS += -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -DVERSION='"$(VERSION)"' -Ibuild $(shell pkg-config --cflags $(PKGS))
+LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
+PROTO := wlr-layer-shell-unstable-v1 fractional-scale-v1 viewporter xdg-shell
+HDR := $(PROTO:%=build/%.h)
+OBJ := build/main.o build/deck.o build/typer.o $(PROTO:%=build/%.o)
+
+build/deckboard: $(OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+build/%.h: proto/%.xml | build
+	wayland-scanner client-header $< $@
+build/%.c: proto/%.xml | build
+	wayland-scanner private-code $< $@
+build/%.o: build/%.c
+	$(CC) $(CFLAGS) -c -o $@ $<
+build/%.o: src/%.c src/deck.h src/typer.h VERSION $(HDR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+build:
+	mkdir -p build
+build/test-pointer: tests/pointer.c build/wlr-virtual-pointer-unstable-v1.h build/wlr-virtual-pointer-unstable-v1.o
+	$(CC) $(CFLAGS) -o $@ $< build/wlr-virtual-pointer-unstable-v1.o $(LDLIBS)
+build/wlr-virtual-pointer-unstable-v1.h: tests/wlr-virtual-pointer-unstable-v1.xml | build
+	wayland-scanner client-header $< $@
+build/wlr-virtual-pointer-unstable-v1.c: tests/wlr-virtual-pointer-unstable-v1.xml | build
+	wayland-scanner private-code $< $@
+test: build/deckboard build/test-pointer
+	python3 tests/run.py
+dist: build/deckboard
+	packaging/make-dist.sh
+.PHONY: test dist
+.SECONDARY:

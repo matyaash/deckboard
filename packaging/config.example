@@ -1,0 +1,16 @@
+# Deckboard settings. Restart Deckboard after changing them.
+
+# bottom or top
+position = bottom
+# trackpad reach: higher means less thumb movement (0.5 to 4)
+pad_scale = 1.0
+# vibration: 0 off, 1 light, 2 normal, 3 strong
+haptics = 2
+# 1 = L2/R2 press the key under a cursor while that trackpad is touched
+trigger_click = 1
+# 1 = STEAM + X opens and closes the keyboard
+steam_x = 1
+# 1 = back buttons: L4 Ctrl, R4 Alt, L5 Meta, R5 Esc (Steam's keyboard has none of these)
+grips = 1
+# 1 = cover the taskbar, 0 = sit above it
+cover_panel = 0
