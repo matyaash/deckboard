@@ -56,6 +56,10 @@ Settings: `~/.config/deckboard/config` (never overwritten by updates).
 - While Deckboard waits in the background it holds the controller, so games started without Steam do
   not see the Deck's gamepad. Set `steam_x = 0` (and open it from the menu) or use `setup.sh disable`.
 
+## Dev diary
+
+[DEV_DIARY.txt](DEV_DIARY.txt) records the key decisions and discoveries, and why. It also ships with the program.
+
 ## Build
 
     make && make test && make dist

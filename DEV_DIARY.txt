@@ -1,0 +1,73 @@
+DECKBOARD - DEV DIARY
+
+Key decisions and discoveries, and why. Newest entry at the bottom.
+Add an entry whenever a choice is made or something surprising is learned.
+Do not rewrite old entries: if one turns out wrong, add a new one saying so.
+
+
+2026-12-29  v0.1.0  First version
+---------------------------------
+
+GOAL
+- Steam's on-screen keyboard disappears when Steam is closed, but Steam uses
+  resources that are wanted for other things. So: the same keyboard without Steam.
+- Scope: Desktop Mode only, and only while Steam is not running.
+- It should look and work like Steam's, so switching between them is not noticeable.
+- Old versions are always kept, so we can step back.
+
+DECISIONS
+- Own program instead of reusing something. Steam's keyboard is closed source.
+  KDE's keyboards are touch only. SC Controller is the closest open-source
+  project (it has a Deck driver and an on-screen keyboard) but looks different;
+  its driver and the Linux kernel driver were used to understand the controller.
+- Written in C with Wayland and cairo, not Python or a web engine: low memory use
+  was the point. Measured on a test machine: about 7 MB hidden, 15 MB after use,
+  no measurable CPU while hidden.
+- Wayland only (SteamOS 3.8+ uses it by default). X11 is not supported.
+- Look: sizes, colours and key layout were measured from Steam's interface files
+  in the public SteamDatabase/SteamTracking archive. No Valve code or artwork is
+  copied. Steam's font is loaded from the user's own Steam folder if present.
+  Guesses: letter size (18 px) and the icons.
+- Typing goes through a virtual keyboard device (uinput), so it works in every
+  program. Limit: it can only type what the current layout has, so there is no
+  full accent list as in Steam.
+- Key labels come from the system's keyboard layout, not from a table of our own.
+  Czech and others work without extra code.
+- The emoji key opens KDE's emoji picker, because uinput cannot type emoji.
+- Extra, not in Steam: back buttons are Ctrl / Alt / Meta / Esc. A terminal is
+  hardly usable without Ctrl. They use buttons Steam's keyboard leaves alone and
+  can be turned off (grips = 0).
+- Installs into the home folder, no root, one folder per version, and a
+  "current" link picks the one in use. Replaced files are moved aside.
+
+DISCOVERIES
+- L2/R2 have two jobs in Steam's keyboard: they press the key under the cursor
+  while a thumb is on that trackpad, otherwise L2 is Shift and R2 is Enter.
+- Each trackpad covers 55% of the keyboard width, so the two areas overlap.
+- Without Steam the Deck's controller acts as a mouse and keyboard by itself
+  ("lizard mode"). It must be switched off while our keyboard is open and given
+  back only after all buttons are released; otherwise closing with B would also
+  send Escape to the program underneath.
+- While any program holds the controller (hidraw), the kernel removes the normal
+  gamepad. So games started without Steam cannot see it while Deckboard waits
+  for STEAM + X. Known trade-off; steam_x = 0 avoids it.
+- The controller sends 250 reports a second. While hidden we read them in batches
+  20 times a second, which saves CPU and loses no button presses.
+- Left and right are swapped in the controller's vibration command.
+- KEY_H (our name for key height) is also Linux's name for the H key. Renamed.
+- A stray line was drawn between the trackpad cursors: cairo joins a new arc to
+  the end of the last text unless the path is reset. Only the screenshot showed
+  it; there is now a test for it.
+
+NOT YET VERIFIED ON A REAL DECK
+- Everything was tested on a simulated desktop (sway) with simulated controller
+  input. Still open: KDE itself, touch, vibration strength, trackpad feel,
+  STEAM + X, and the look side by side with Steam's keyboard.
+
+
+2026-12-29  Published on GitHub
+-------------------------------
+- Source is at github.com/matyaash/deckboard (public). Work goes to main.
+- The v0.1.0 tag could not be pushed from the development session (error 403).
+  v0.1.0 is commit 1681174.
+- This diary was started, to remember which choices were made and why.
