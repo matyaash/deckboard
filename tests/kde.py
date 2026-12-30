@@ -87,6 +87,8 @@ env.update(WAYLAND_DISPLAY="wl-k", XDG_CURRENT_DESKTOP="KDE", QT_QPA_PLATFORM="w
 try:
     def select(path):
         subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", path], env=env, check=True)
+        # kwriteconfig6 sometimes ends before its message is out, see pick() in setup.sh
+        subprocess.run(["busctl", "--user", "emit", "/kwinrc", "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", "Wayland", "1", "11", *map(str, b"InputMethod")])
     listing = P(".local/share/applications/deckboard-virtual-keyboard.desktop")
     if len(args) > 1: # upgrade from an older version
         subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid, 2) and pid()

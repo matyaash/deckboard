@@ -13,7 +13,7 @@ os.chmod(T, 0o700)
 P = lambda n: os.path.join(T, n)
 
 BITS = dict(R2=0, L2=1, R1=2, L1=3, Y=4, B=5, X=6, A=7, UP=8, RIGHT=9, LEFT=10, DOWN=11, STEAM=13,
-            MENU=14, L5=15, R5=16, LCLICK=17, RCLICK=18, LTOUCH=19, RTOUCH=20, L3=22, L4=41, R4=42)
+            MENU=14, L5=15, R5=16, LCLICK=17, RCLICK=18, LTOUCH=19, RTOUCH=20, L3=22, L4=41, R4=42, LSTICK_TOUCH=46, RSTICK_TOUCH=47)
 NAMES = {1: "Esc", 14: "Bksp", 15: "Tab", 28: "Enter", 29: "Ctrl", 42: "Shift", 56: "Alt", 57: "Space", 58: "Caps",
          100: "AltGr", 103: "Up", 105: "Left", 106: "Right", 108: "Down", 125: "Meta", 87: "F11", 88: "F12", 99: "PrtSc", 102: "Home", 104: "PgUp", 107: "End", 109: "PgDn", 110: "Ins", 111: "Del", 127: "Menu", **{58 + i: f"F{i}" for i in range(1, 11)}}
 for row, first in (("1234567890-=", 2), ("qwertyuiop[]", 16), ("asdfghjkl;'`", 30), ("\\zxcvbnm,./", 43)):
@@ -153,6 +153,8 @@ def test_controls():
     check("B closes", d.visible(), False)
     check("emulation stays paused while B is held", d.reports()[n:].count("8500"), 0)
     d.up("B"); check("then it is given back", d.reports()[-2:], ["8500", "8e00"])
+    d.chord(); d.down("LSTICK_TOUCH", "RSTICK_TOUCH", "LTOUCH"); n = len(d.reports()); d.tap("B"); time.sleep(.1)
+    check("thumbs resting on the sticks do not delay that", d.reports()[n:][-2:], ["8500", "8e00"]); d.up("LSTICK_TOUCH", "RSTICK_TOUCH", "LTOUCH"); d.keys()
     d.tap("A", "Y", "R2"); check("hidden: buttons type nothing", d.keys(), "")
     d.chord(); d.chord(); check("STEAM+X closes too", d.visible(), False); check("without typing", d.keys(), "")
     check("quits cleanly", d.close(), 0)

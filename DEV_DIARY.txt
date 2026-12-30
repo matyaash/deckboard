@@ -346,3 +346,27 @@ DISCOVERIES
   get lost: letters are typed on release, so letting go of L4 first, or holding the
   letter until the accents opened, gave a plain letter. With Ctrl, Alt or Super a
   letter is now typed at once, repeats, and has no accents.
+
+
+2026-12-30  v0.5.1  Trackpads that freeze after closing the keyboard
+--------------------------------------------------------------------
+- Correction: the "Settings freeze" on the real Deck (SteamOS 3.9.10, KDE 6.7.3) is not
+  one of Settings or KDE. Both kept answering in two recordings while the user saw two
+  freezes: the trackpads stop, without vibration, and touch goes on working.
+- So the report from v0.4.1 (trackpads stop for about 5 seconds) was closed too early.
+
+DISCOVERIES
+- On closing, Deckboard gives the trackpads back once all buttons are let go, or after 3
+  seconds, so that B does not arrive as Escape. The Deck also reports a thumb that rests
+  on a stick, and that counted as a button: 3 seconds without trackpads. Now only real
+  buttons count. Shown with a test that fails on 0.5.0.
+
+- kwriteconfig6 --notify, KDE's own tool, saves a setting but in about 1 of 100 cases
+  ends before its message to KWin is out. Then updating Deckboard could leave it off
+  until the next login. Measured: 100 lost in 8000 changes on 6.4 and 6.7, all 100 cured
+  by sending the message again. setup.sh now always sends it itself.
+
+STILL OPEN
+- Whether that was the only cause on the real Deck; the user guessed 5 seconds, not 3.
+  tools/freeze-log.py now watches the right trackpad too, and Deckboard writes who has
+  the trackpads to $XDG_RUNTIME_DIR/deckboard.state for it.

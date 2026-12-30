@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Finds out what System Settings waits for when it freezes. Changes nothing.
-Run it in Konsole, use System Settings until it freezes and recovers, then press Ctrl+C.
+"""Records freezes of the trackpads, of KDE and of System Settings. Changes nothing.
+Run it in Konsole, use the Deck until something freezes and recovers, then press Ctrl+C.
 Records only names of programs and of the questions they ask each other, never contents."""
-import os, re, shutil, subprocess, sys, threading, time
+import glob, os, re, select, shutil, struct, subprocess, sys, threading, time
 
 SLOW = 2.0  # seconds without an answer that count as a freeze
 LOG = os.path.expanduser("~/freeze-log.txt")
@@ -48,13 +48,55 @@ def report(who, since):
         if 1 < time.time() - t < 60 and "busctl" not in (a := owner(asker)): say(f"    {a} waits {time.time() - t:.0f} s for {dest} [{owner(dest)}]: {what}")
 
 def watch(who, name, path, iface, prop):
+    seen = False
     while True:
-        if who == "System Settings" and not process("systemsettings"): time.sleep(1); continue
+        if who == "System Settings" and not process("systemsettings"): seen = False; time.sleep(1); continue
         t = time.time(); timer = threading.Timer(SLOW, report, (who, t)); timer.daemon = True; timer.start()
-        cmd("busctl", "--user", "--timeout=60", "get-property", name, path, iface, prop)
+        answer = cmd("busctl", "--user", "--timeout=60", "get-property", name, path, iface, prop)
+        if answer and not seen: seen = True; say(f"    {who} is running and answers.")
         timer.cancel(); t = time.time() - t
         if t > SLOW: froze.append((who, t)); say(f"    {who} is back after {t:.0f} s")
         time.sleep(.5)
+
+def deckboard():
+    try: return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "deckboard.state")).read().strip()
+    except OSError: return "not running, or older than 0.5.1"
+def nodes():  # the Deck's controller, and the mouse it pretends to be
+    if "FREEZE_TEST" in os.environ: return os.environ["FREEZE_TEST"].split(",")
+    pad = mouse = None
+    for d in glob.glob("/sys/class/hidraw/hidraw*"):
+        try:
+            if "000028DE:00001205" not in open(d + "/device/uevent").read(): continue
+            desc = open(d + "/device/report_descriptor", "rb").read(4)
+        except OSError: continue
+        if desc[0] == 6 and desc[2] == 0xff: pad = "/dev/" + os.path.basename(d)
+        elif desc == bytes([5, 1, 9, 2]): mouse = "/dev/" + os.path.basename(d)
+    return pad, mouse
+def trackpad():
+    """A thumb moving on the right trackpad must move the mouse."""
+    pad, mouse = nodes()
+    try: fds = [os.open(n, os.O_RDONLY | os.O_NONBLOCK) for n in (pad, mouse)]
+    except (OSError, TypeError) as e: say("Cannot watch the trackpads:", e if pad else "no Steam Deck controls found"); return
+    say("Watching the trackpads too."); moved = 0; last = since = None; told = False
+    while True:
+        ready = select.select(fds, [], [], 1)[0]; now = time.time(); report = None
+        try:
+            if fds[1] in ready:
+                os.read(fds[1], 4096); moved = 0; since = None
+                if told: froze.append(("trackpads", now - told)); say(f"    The trackpads are back after {now - told:.1f} s. Deckboard: {deckboard()}")
+                told = False
+            if fds[0] in ready: report = os.read(fds[0], 64)
+        except OSError as e: say("The controls disappeared:", e); return
+        if not report or len(report) < 60 or report[2] != 9: continue
+        buttons, = struct.unpack_from("<Q", report, 8); x, y = struct.unpack_from("<hh", report, 20)
+        if not buttons >> 20 & 1: last = None; continue
+        if last: moved += abs(x - last[0]) + abs(y - last[1])
+        last = x, y; since = since or now
+        if not told and now - since > .7 and moved > 12000:
+            state = deckboard()
+            if state.startswith("open"): moved = 0; since = None; continue  # then they move the keyboard's cursors
+            told = since
+            say(f"FREEZE: the right trackpad is used but the mouse does not move. Deckboard: {state}; buttons and touch: {buttons:x}")
 
 for tool in ("busctl", "dbus-monitor", "pgrep"):
     if not shutil.which(tool): sys.exit(f"needs {tool}")
@@ -63,7 +105,8 @@ say("Deckboard:", cmd(os.path.expanduser("~/.local/share/deckboard/current/deckb
 threading.Thread(target=listen, daemon=True).start(); time.sleep(.5)
 threading.Thread(target=watch, args=("KWin", "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "available"), daemon=True).start()
 threading.Thread(target=watch, args=("System Settings", "org.kde.systemsettings", "/MainApplication", "org.qtproject.Qt.QCoreApplication", "applicationName"), daemon=True).start()
-say("Watching. Use System Settings until it freezes and recovers, then press Ctrl+C here.")
+threading.Thread(target=trackpad, daemon=True).start(); time.sleep(.2)
+say("Watching. Use the Deck until something freezes and recovers, then press Ctrl+C here.")
 try:
     while True: time.sleep(1)
 except KeyboardInterrupt: pass

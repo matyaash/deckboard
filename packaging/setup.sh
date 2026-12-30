@@ -15,7 +15,12 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/deckboard/config
 write() { mkdir -p "$(dirname "$1")"; cat >"$1"; } # write stdin to $1
 stop() { [ -x "$base/current/deckboard" ] && "$base/current/deckboard" quit 2>/dev/null || true; sleep .3; }
 vk() { busctl --user get-property org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard "$1" 2>/dev/null; }
-pick() { kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "$1"; }
+pick() {
+	kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "$1" || return
+	# About once in 100 times it saves the choice but does not tell KDE. Telling it twice is harmless.
+	busctl --user emit /kwinrc org.kde.kconfig.notify ConfigChanged 'a{saay}' 1 Wayland 1 \
+		11 73 110 112 117 116 77 101 116 104 111 100 2>/dev/null || true # "InputMethod"
+}
 selected() { # is Deckboard the virtual keyboard picked in System Settings?
 	local rc=${XDG_CONFIG_HOME:-$HOME/.config}/kwinrc
 	[ -f "$listing" ] && sed -n '/^\[Wayland\]/,/^\[/p' "$rc" 2>/dev/null | grep -q '^InputMethod.*/deckboard-virtual-keyboard.desktop$'

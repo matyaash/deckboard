@@ -1013,11 +1013,33 @@ static void controller_event(void)
 	prev_deck = deck;
 }
 
+/* Real buttons. The Deck also reports thumbs that merely rest on a trackpad or a stick. */
+#define PRESSED ((B(BI_LPAD_TOUCH) - 1) | B(BI_L3) | B(BI_R3) | B(BI_L4) | B(BI_R4) | B(BI_QAM))
+
+/* For tools/freeze-log.py: who has the trackpads. */
+static void write_state(void)
+{
+	static int last = -1;
+	int now = visible ? 1 : releasing ? 2 : 0;
+	if (now == last)
+		return;
+	last = now;
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	char path[256];
+	snprintf(path, sizeof path, "%s/deckboard.state", dir ? dir : "/tmp");
+	FILE *f = dir ? fopen(path, "w") : NULL;
+	if (f) {
+		fprintf(f, "%s %llx\n", now == 1 ? "open" : now == 2 ? "closing" : "hidden",
+			(unsigned long long)(deck.buttons & PRESSED));
+		fclose(f);
+	}
+}
+
 /* Hand the controls back only once everything is let go, otherwise the closing
  * B press would arrive in the app as Escape. */
 static void try_release(void)
 {
-	if (!releasing || (deck.buttons & ~(B(BI_LPAD_TOUCH) | B(BI_RPAD_TOUCH)) && now_ms() <= release_time))
+	if (!releasing || (deck.buttons & PRESSED && now_ms() <= release_time))
 		return;
 	if (hid >= 0 && grabbed)
 		deck_release(hid);
@@ -2387,6 +2409,7 @@ int main(int argc, char **argv)
 		while (bus && sd_bus_process(bus, NULL) > 0)
 			;
 		render();
+		write_state();
 		while (wl_display_prepare_read(display) != 0)
 			wl_display_dispatch_pending(display);
 		wl_display_flush(display);
