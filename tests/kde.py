@@ -190,6 +190,12 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     open(P("steam"), "w").close(); time.sleep(.6); check("Steam starts: it goes away", (drawn(), grabbed()), (False, False))
     touch(300, 130); check("Steam running: a tap does not open it", drawn(), False)
     os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", drawn())
+    # KDE 6.6+: X on a gamepad makes KWin ask for the keyboard like this
+    kde_x = lambda: subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "forceActivate"], env=env, check=True)
+    tap("B"); time.sleep(.3); check("B closes it", drawn(), False)
+    kde_x(); check("KDE's own gamepad button opens it", until(grabbed) and until(drawn)); tap("B"); time.sleep(.3)
+    pad(["STEAM"]); kde_x(); until(grabbed); pad(["X"]); pad((), ["X"]); pad((), ["STEAM"]); time.sleep(.3)
+    check("KDE and Deckboard reacting to the same press leaves it open", drawn())
     app.terminate(); app.wait(); time.sleep(.6); pad(); check("closing the app closes it", (drawn(), grabbed()), (False, False))
     chord(); check("STEAM+X works with no text field", (drawn(), grabbed()), (True, True))
     idle = subprocess.Popen([os.path.join(ROOT, "build/test-idle")], env=env, stdout=open(P("idle"), "w"))

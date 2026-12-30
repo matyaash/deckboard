@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #include "accents.h"
 #include "deck.h"
+#include "pad.h"
 #include "typer.h"
 #include <cairo.h>
 #include <ctype.h>
@@ -47,7 +48,7 @@ enum { PANEL_MAX_W = 1280, CAP_H = 44, ROW_H = 47, ROWS = 5, PANEL_H = ROWS * RO
 
 /* ---------- timing (ms) ---------- */
 enum { LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NAV_REPEAT = 120, FLASH = 300,
-       FIELD_CHANGE = 150, ACTIVITY = 2000 };
+       FIELD_CHANGE = 150, ACTIVITY = 2000, SAME_PRESS = 600 };
 
 /* ---------- config ---------- */
 static struct {
@@ -113,10 +114,13 @@ static struct key *focus = &keys[33]; /* 'g', as in Steam */
 /* ---------- state ---------- */
 static bool visible, steam_running, dirty, running = true;
 static int hid = -1, typer = -1;
-static struct deck_state deck, prev_deck;
+static struct deck_state deck, prev_deck;	/* the Deck's controls and gamepads together */
+static struct deck_state built_in;		/* the Deck's alone */
+static enum pad_kind pad_kind;	/* whose button names to show */
+static bool pads_taken;
 static uint64_t ignore_buttons;	/* held since before the keyboard opened */
 static bool grabbed, releasing;
-static int64_t grab_time, release_time, x_due, nav_due;
+static int64_t shown_at, grab_time, release_time, x_due, nav_due;
 static int nav_dir;
 static uint32_t grip_down;
 static bool test_mode;
@@ -879,20 +883,52 @@ static void controller_event(void)
 		report_activity();
 	bool chord = cfg.chord && deck.buttons & B(BI_STEAM) &&
 		     deck.buttons & ~prev_deck.buttons & B(BI_X);
-	if (chord && visible)
+	/* KDE 6.6 and newer can open the virtual keyboard with X by itself. Do not
+	 * close it again if it got there first. */
+	if (chord && visible && panel && now_ms() < shown_at + SAME_PRESS)
+		ignore_buttons |= deck.buttons;
+	else if (chord && visible)
 		hide();
-	else if (chord)
+	else if (chord && !visible)
 		show();
 	else if (visible)
 		controller_visible();
-	/* Hand the mouse/keyboard emulation back only once everything is let go,
-	 * otherwise the closing B press would arrive in the app as Escape. */
-	if (releasing && (!(deck.buttons & ~(B(BI_LPAD_TOUCH) | B(BI_RPAD_TOUCH))) ||
-			  now_ms() > release_time)) {
-		deck_release(hid);
-		releasing = grabbed = false;
-	}
 	prev_deck = deck;
+}
+
+/* Hand the controls back only once everything is let go, otherwise the closing
+ * B press would arrive in the app as Escape. */
+static void try_release(void)
+{
+	if (!releasing || (deck.buttons & ~(B(BI_LPAD_TOUCH) | B(BI_RPAD_TOUCH)) && now_ms() <= release_time))
+		return;
+	if (hid >= 0 && grabbed)
+		deck_release(hid);
+	releasing = grabbed = false;
+}
+
+static void combine(void)
+{
+	deck = built_in;
+	deck.buttons |= pads.buttons;
+	if (hypot(pads.sx, pads.sy) > hypot(deck.sx, deck.sy)) {
+		deck.sx = pads.sx;
+		deck.sy = pads.sy;
+	}
+}
+
+static void show_names_of(enum pad_kind k)
+{
+	if (k != pad_kind)
+		dirty = true;
+	pad_kind = k;
+}
+
+static void pads_changed(void)
+{
+	show_names_of(pads_kind);
+	combine();
+	controller_event();
 }
 
 static void hid_lost(void)
@@ -900,8 +936,9 @@ static void hid_lost(void)
 	if (hid >= 0)
 		close(hid);
 	hid = -1;
-	grabbed = releasing = false;
-	memset(&deck, 0, sizeof deck);
+	grabbed = false;
+	memset(&built_in, 0, sizeof built_in);
+	combine();
 	prev_deck = deck;
 	for (int i = S_PAD; i <= S_RIGHT; i++)
 		slots[i] = (struct slot){0};
@@ -915,8 +952,13 @@ static void hid_lost(void)
 static void hid_drain(void)
 {
 	int r = 0;
-	while (hid >= 0 && (r = deck_read(hid, &deck)) == 1)
+	while (hid >= 0 && (r = deck_read(hid, &built_in)) == 1) {
+		combine();
+		if (deck.buttons != prev_deck.buttons && built_in.buttons & ~prev_deck.buttons)
+			show_names_of(KIND_DECK);
 		controller_event();
+		try_release();
+	}
 	if (r < 0)
 		hid_lost();
 }
@@ -963,9 +1005,10 @@ static void rounded(cairo_t *c, double x, double y, double w, double h, double r
 /* Button hint: filled badge with the letter cut out in the key's colour. */
 static void badge(cairo_t *c, const char *s, double x, double cy, uint32_t fg, uint32_t bg)
 {
-	double w = strlen(s) > 1 ? 23 : 17, h = strlen(s) > 1 ? 15 : 17;
+	bool wide = g_utf8_strlen(s, -1) > 1;
+	double w = wide ? 23 : 17, h = wide ? 15 : 17;
 	color(c, fg, 1);
-	rounded(c, x, cy - h / 2, w, h, strlen(s) > 1 ? 4 : h / 2);
+	rounded(c, x, cy - h / 2, w, h, wide ? 4 : h / 2);
 	cairo_fill(c);
 	color(c, bg, 1);
 	text(c, s, 11, PANGO_WEIGHT_BOLD, x, w, .5, cy);
@@ -1024,6 +1067,19 @@ static void icon_hide(cairo_t *c, double cx, double cy)
 	icon_arrow(c, cx, cy + 8, M_PI / 2, 3);
 }
 
+/* What is printed on the buttons of the controller in use. */
+enum { N_L2, N_R2, N_L3, N_X, N_Y };
+static const char *button(int n)
+{
+	static const char *names[][5] = {
+		[KIND_DECK] = {"L2", "R2", "L3", "X", "Y"},
+		[KIND_XBOX] = {"LT", "RT", "LS", "X", "Y"},
+		[KIND_SONY] = {"L2", "R2", "L3", "□", "△"},
+		[KIND_NINTENDO] = {"ZL", "ZR", "LS", "Y", "X"},
+	};
+	return names[pad_kind][n];
+}
+
 static bool key_pressed(const struct key *k)
 {
 	for (int i = 0; i < NSLOTS; i++)
@@ -1041,7 +1097,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	int tog = k->type == SHIFT_L || k->type == SHIFT_R ? shift : k->type == CAPS ? caps
 		: k->type == ALTGR ? altgr : 0;
 	bool hot = slots[S_LEFT].hover == k || slots[S_RIGHT].hover == k || slots[S_POINTER].hover == k ||
-		   (k == focus && !pads_active() && hid >= 0);
+		   (k == focus && !pads_active() && (hid >= 0 || pads_count()));
 
 	if (tog & 6) {
 		bg = COL_ACCENT;
@@ -1093,29 +1149,29 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		break;
 	case CAPS:
 		text(c, "Caps", 12, weight, x + 8, w - 16, 0, low);
-		badge(c, "L3", x + w - 29, bl, tog || hot ? fg : glyph, bg);
+		badge(c, button(N_L3), x + w - 29, bl, tog || hot ? fg : glyph, bg);
 		break;
 	case SHIFT_L:
 		text(c, "Shift", 12, weight, x + 8, w - 16, 0, low);
 		if (l_free)
-			badge(c, "L2", x + w - 29, bl, tog || hot ? fg : glyph, bg);
+			badge(c, button(N_L2), x + w - 29, bl, tog || hot ? fg : glyph, bg);
 		break;
 	case SHIFT_R:
 		text(c, "Shift", 12, weight, x + 8, w - 16, 1, low);
 		if (l_free)
-			badge(c, "L2", x + 6, bl, tog || hot ? fg : glyph, bg);
+			badge(c, button(N_L2), x + 6, bl, tog || hot ? fg : glyph, bg);
 		break;
 	case BACKSPACE:
 		text(c, "Backspace", 12, weight, x + 8, w - 16, 1, low);
-		badge(c, "X", x + 6, bl, glyph, bg);
+		badge(c, button(N_X), x + 6, bl, glyph, bg);
 		break;
 	case ENTER:
 		text(c, "Enter", 12, PANGO_WEIGHT_MEDIUM, x + 8, w - 16, 1, low);
 		if (r_free)
-			badge(c, "R2", x + 6, bl, glyph, bg);
+			badge(c, button(N_R2), x + 6, bl, glyph, bg);
 		break;
 	case SPACE:
-		badge(c, "Y", x + 6, bl, glyph, bg);
+		badge(c, button(N_Y), x + 6, bl, glyph, bg);
 		if (layout_name()) {
 			color(c, fg, .45);
 			text(c, layout_name(), 12, weight, x + 40, w - 80, .5, cy);
@@ -1366,6 +1422,7 @@ static void panel_destroy(void)
 static void now_visible(void)
 {
 	visible = true;
+	shown_at = now_ms();
 	focus = &keys[33];
 	ignore_buttons = deck.buttons;
 	releasing = false;
@@ -1442,7 +1499,7 @@ static void now_hidden(void)
 	memset(slots, 0, sizeof slots);
 	for (int i = 0; i < NKEYS; i++)
 		keys[i].flash = 0;
-	if (grabbed) {
+	if (grabbed || pads_taken) {
 		releasing = true;
 		release_time = now_ms() + 3000;
 	}
@@ -2065,18 +2122,19 @@ int main(int argc, char **argv)
 		im_start();
 	int sfd = signalfd(-1, &sigs, SFD_CLOEXEC | SFD_NONBLOCK);
 
-	int64_t steam_check = 0, hid_check = 0;
+	int64_t steam_check = 0, hid_check = 0, pads_next = 0;
 	bool show_first = !daemon, deselected = false;
 	while (running) {
 		int64_t now = now_ms();
 		if (now >= steam_check) {
 			steam_check = now + (test_mode ? 200 : 2000);
 			steam_running = find_steam();
-			if (steam_running && (surface || panel || hid >= 0)) {
+			if (steam_running && (surface || panel || hid >= 0 || pads_count())) {
 				/* Steam has its own keyboard and wants the controller. */
 				hide();
 				if (hid >= 0 && grabbed)
 					deck_release(hid);
+				releasing = false;
 				hid_lost();
 			}
 		}
@@ -2091,6 +2149,18 @@ int main(int argc, char **argv)
 			}
 		} else if (!want_hid && hid >= 0) {
 			hid_lost();
+		}
+		try_release();
+		bool was_taken = pads_taken;
+		pads_taken = !steam_running && (visible || releasing);
+		if (pads_update(steam_running ? PADS_OFF : pads_taken ? PADS_TAKEN : cfg.chord ? PADS_WATCHED : PADS_OFF)) {
+			if (hid < 0)
+				show_names_of(pads_kind);
+			combine();
+			if (pads_taken && !was_taken) /* held since before: count once released */
+				ignore_buttons = deck.buttons;
+			prev_deck = deck;
+			dirty = true;
 		}
 		if (show_first) {
 			show_first = false;
@@ -2135,11 +2205,18 @@ int main(int argc, char **argv)
 			timeout = until(nav_due, timeout, now);
 			timeout = until(grab_time + 1000, timeout, now);
 		} else if (hid >= 0) {
-			/* The controller reports 250 times a second. While hidden, look
+			/* The Deck's controller reports 250 times a second. While hidden, look
 			 * at the queue 20 times a second instead; nothing is lost. */
 			timeout = timeout < 50 ? timeout : 50;
 		}
-		struct pollfd p[] = {{wl_display_get_fd(display), POLLIN, 0}, {sfd, POLLIN, 0},
+		if (releasing)
+			timeout = until(release_time + 1, timeout, now);
+		/* A gamepad's stick can report all the time during a game. While hidden,
+		 * look 20 times a second at most, and not at all when nothing comes in. */
+		bool look = visible || releasing || now >= pads_next;
+		if (!look)
+			timeout = until(pads_next, timeout, now);
+		struct pollfd p[5 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {sfd, POLLIN, 0},
 				     {visible ? hid : -1, POLLIN, 0}, {visible && !test_mode ? typer : -1, POLLIN, 0},
 				     {bus ? sd_bus_get_fd(bus) : -1, bus ? sd_bus_get_events(bus) : 0, 0}};
 		if (bus && sd_bus_get_events(bus) < 0) { /* connection lost */
@@ -2147,8 +2224,13 @@ int main(int argc, char **argv)
 			bus = NULL;
 			p[4].fd = -1;
 		}
-		if (poll(p, 5, timeout) < 0 && errno != EINTR)
+		if (look)
+			pads_poll(p + 5);
+		if (poll(p, look ? 5 + PAD_FDS : 5, timeout) < 0 && errno != EINTR)
 			break;
+		bool pad_news = false;
+		for (int i = 5; look && i < 5 + PAD_FDS; i++)
+			pad_news |= p[i].revents != 0;
 		if (p[0].revents & POLLIN)
 			wl_display_read_events(display);
 		else
@@ -2175,6 +2257,10 @@ int main(int argc, char **argv)
 			}
 		}
 		hid_drain();
+		if (pad_news) {
+			pads_read(pads_changed);
+			pads_next = now_ms() + 50;
+		}
 	}
 	hide();
 	if (hid >= 0 && grabbed)

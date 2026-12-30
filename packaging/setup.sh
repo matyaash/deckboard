@@ -75,13 +75,20 @@ list() {
 check() {
 	local ok=1
 	if ldd "$base/current/deckboard" | grep "not found"; then echo "PROBLEM: libraries above are missing"; ok=0; fi
-	[ -w /dev/uinput ] || { echo "PROBLEM: no permission to type (/dev/uinput)"; ok=0; }
+	if [ ! -w /dev/uinput ]; then
+		ok=0
+		echo "PROBLEM: no permission to type (/dev/uinput). SteamOS allows this, other systems may not."
+		echo "  To allow it for whoever sits at this computer, run these two lines, then restart:"
+		echo "    echo 'KERNEL==\"uinput\", SUBSYSTEM==\"misc\", TAG+=\"uaccess\", OPTIONS+=\"static_node=uinput\"' | sudo tee /etc/udev/rules.d/60-deckboard.rules"
+		echo "    echo uinput | sudo tee /etc/modules-load.d/deckboard.conf"
+	fi
 	local pad=0 h
+	grep -qsE 'Jupiter|Galileo' /sys/class/dmi/id/product_name || pad=1 # not a Steam Deck
 	for h in /sys/class/hidraw/*; do
 		grep -qs '000028DE:00001205' "$h/device/uevent" && [ -w "/dev/$(basename "$h")" ] && pad=1
 	done
 	[ $pad = 1 ] || { echo "PROBLEM: cannot access the Deck's controls"; ok=0; }
-	[ "${XDG_SESSION_TYPE:-}" = wayland ] || { echo "PROBLEM: this is not a Wayland session (you have '${XDG_SESSION_TYPE:-none}'); SteamOS 3.8 or newer uses it by default"; ok=0; }
+	[ "${XDG_SESSION_TYPE:-}" = wayland ] || { echo "PROBLEM: this is not a Wayland session (you have '${XDG_SESSION_TYPE:-none}'); SteamOS 3.8 or newer uses it by default, elsewhere pick \"Plasma (Wayland)\" when logging in"; ok=0; }
 	if [ -n "${WAYLAND_DISPLAY:-}" ]; then
 		sleep 1
 		pgrep -r D,R,S -u "$(id -u)" -x deckboard >/dev/null || { echo "PROBLEM: Deckboard is not running. Last messages:"; tail -n 5 "$base/log" 2>/dev/null || true; ok=0; }
@@ -119,7 +126,7 @@ EOF
 	list_in_settings
 	use "$v"
 	check
-	echo "Close Steam, then press STEAM + X."
+	echo "Close Steam, then press STEAM + X. On an ordinary gamepad: Xbox, PS or Home button + X (square on PlayStation)."
 	selected || echo "To open it by tapping a text field: System Settings > Keyboard > Virtual Keyboard > Deckboard."
 	;;
 list) list ;;

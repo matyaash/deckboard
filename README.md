@@ -9,7 +9,7 @@ installed, its font is loaded from your own Steam folder.
 
 ## Install
 
-Needs SteamOS 3.8 or newer (Wayland desktop). No root and no changes to the system partition.
+Needs SteamOS 3.8 or newer, or another recent Linux with KDE Plasma 6 on Wayland. No root and no changes to the system partition.
 
     ./setup.sh
 
@@ -48,6 +48,27 @@ window, and back at the bottom windows make room again. One opened with STEAM + 
 | **extra:** hold L4 / R4 / L5, press R5 | Ctrl / Alt / Meta, Esc |
 
 The extras use buttons Steam's keyboard leaves alone. Turn them off with `grips = 0`.
+
+### Xbox, PlayStation and other gamepads
+
+They work like the Deck without its trackpads, on a docked Deck or on a PC with KDE (Wayland).
+Several can be connected at once. The keys show the names of the gamepad used last.
+
+| Xbox | PlayStation | Does |
+|---|---|---|
+| Xbox button + X | PS button + square | open / close |
+| D-pad or left stick, A | D-pad or left stick, cross | move the highlight, press the key |
+| X / Y | square / triangle | Backspace / Space |
+| LT / RT | L2 / R2 | Shift while held / Enter |
+| press left stick | L3 | Caps Lock |
+| Menu | Options | move between bottom and top |
+| B | circle | close |
+
+While the keyboard is open only Deckboard gets the gamepad; the rest of the time games and KDE have it.
+From Plasma 6.6 KDE can move the mouse with a gamepad (off by default: System Settings >
+Game Controller > Allow using as pointer and keyboard). Deckboard leaves that working while it is closed.
+
+On a PC, Deckboard needs permission to type (`/dev/uinput`). `setup.sh` tells you how if it is missing.
 
 ## Languages
 
@@ -89,6 +110,10 @@ Settings: `~/.config/deckboard/config` (never overwritten by updates).
 
     make && make test && make dist
     make build/test-fakeinput && dbus-run-session -- python3 tests/kde.py dist/deckboard-VERSION
+
+    tests/pad_kernel.sh VMLINUZ JOYDEV_KO
+
+The last line tests gamepads on a real kernel in a small virtual machine (qemu).
 
 Needs wayland, cairo, pango, fontconfig, xkbcommon and systemd (D-Bus) development files; tests need sway and grim. The
 second line tests it as a virtual keyboard and needs Plasma 6.

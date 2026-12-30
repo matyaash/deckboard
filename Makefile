@@ -6,7 +6,7 @@ LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
 PROTO := wlr-layer-shell-unstable-v1 fractional-scale-v1 viewporter xdg-shell input-method-unstable-v1 \
 	xdg-output-unstable-v1 cursor-shape-v1 tablet-unstable-v2
 HDR := $(PROTO:%=build/%.h)
-OBJ := build/main.o build/deck.o build/typer.o build/accents.o $(PROTO:%=build/%.o)
+OBJ := build/main.o build/deck.o build/pad.o build/typer.o build/accents.o $(PROTO:%=build/%.o)
 
 build/deckboard: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
@@ -16,7 +16,7 @@ build/%.c: proto/%.xml | build
 	wayland-scanner private-code $< $@
 build/%.o: build/%.c
 	$(CC) $(CFLAGS) -c -o $@ $<
-build/%.o: src/%.c src/deck.h src/typer.h src/accents.h VERSION $(HDR)
+build/%.o: src/%.c src/deck.h src/pad.h src/typer.h src/accents.h VERSION $(HDR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 build:
 	mkdir -p build

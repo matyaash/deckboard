@@ -203,3 +203,40 @@ DISCOVERIES
 - "Never delete" applies to the workspace and GitHub, not to installed software.
   So a later installer may replace old versions and remove everything.
 - Still open: a licence for the repository.
+
+
+2026-12-30  v0.4.0  Ordinary gamepads, also on a PC
+---------------------------------------------------
+- Wanted: use it with an Xbox controller on another Linux with KDE (CachyOS).
+
+DECISIONS
+- One highlight, moved by the left stick or d-pad, A presses. Not one cursor per
+  stick: with two there is no clear way to say which one a press is meant for, and
+  Steam's keyboard does not do it either. The aim stays: as close to the Deck's
+  own keyboard as possible, with only a few changes for the desktop.
+- Same buttons as on the Deck, by their place: Xbox button + X, or PS button +
+  square. The keys show the names printed on the gamepad used last.
+- While the keyboard is open we take the gamepad for ourselves, so a press does not
+  also reach a game or KDE. While hidden we only listen.
+- No vibration on gamepads: their motors are far too coarse for a key click.
+- No Ctrl/Alt/Meta buttons: an ordinary gamepad has no back buttons.
+- The permission to type is not changed by the installer, it prints the two lines
+  that do it. The installer never needs root.
+
+DISCOVERIES
+- KDE 6.6+ can move the mouse with a gamepad and opens the virtual keyboard with X
+  (off by default). It stops as soon as another program opens the gamepad's event
+  device. So while hidden we listen on the older joystick device (js*), which KDE
+  does not watch, and look gamepads up in /sys without opening them.
+- With that KDE option on, Xbox button + X reaches KDE and us. If KDE opened the
+  keyboard a moment ago, our own press does not close it again.
+- Xbox drivers name X and Y by the printed letter, others by place, and Xbox pads
+  over Bluetooth use other axes for the triggers. Both are handled in src/pad.c.
+- A button let go in the very moment of opening swallowed its next press. The
+  buttons held are now read after taking the gamepad, not before.
+- The build machine cannot create gamepads, so tests/pad_kernel.sh starts a real
+  kernel in a small virtual machine and makes some there.
+
+STILL OPEN
+- Not tried with a real gamepad, on CachyOS, or on Plasma newer than 6.4.
+- Old gamepads that do not report as a standard gamepad are not recognised.

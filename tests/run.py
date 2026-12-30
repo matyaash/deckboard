@@ -31,12 +31,13 @@ def check(name, got, want):
     print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"\n     got  {got}\n     want {want}"), flush=True)
 
 class Desk:
-    def __init__(self, layout="us", size="1280x800", scale="1", config="", group=None, variant=""):
+    def __init__(self, layout="us", size="1280x800", scale="1", config="", group=None, variant="", pad=None):
         for n in ("keys", "reports", "steam", "hid"):
             if os.path.exists(P(n)): os.unlink(P(n))
         os.makedirs(P("cfg/deckboard"), exist_ok=True)
         open(P("cfg/deckboard/config"), "w").write(config)
-        os.mkfifo(P("hid"))
+        if os.path.exists(P("pad")): os.unlink(P("pad"))
+        os.mkfifo(P("hid" if pad is None else "pad"))
         open(P("keys"), "w").close(); open(P("reports"), "w").close()
         open(P("sway.conf"), "w").write(
             f"output HEADLESS-1 mode {size} scale {scale}\noutput * bg #3a6ea5 solid_color\n"
@@ -50,7 +51,8 @@ class Desk:
         self.env = dict(env, WAYLAND_DISPLAY=[f for f in os.listdir(T) if f.startswith("wayland-") and not f.endswith(".lock")][0],
                         SWAYSOCK=P([f for f in os.listdir(T) if f.startswith("sway-ipc")][0]), XKB_DEFAULT_LAYOUT=layout, XKB_DEFAULT_VARIANT=variant)
         if group is not None: self.env["DECKBOARD_TEST_GROUP"] = str(group)
-        self.hid = os.open(P("hid"), os.O_RDWR)
+        if pad is not None: self.env.update(DECKBOARD_TEST_PAD=P("pad"), DECKBOARD_TEST_PAD_KIND=str(pad))
+        self.hid = os.open(P("hid" if pad is None else "pad"), os.O_RDWR)
         self.proc = subprocess.Popen([BIN, "daemon"], env=self.env, stderr=open(P("log"), "a"))
         time.sleep(.5)
         self.pos = 0
@@ -70,6 +72,13 @@ class Desk:
         d = d.ljust(48, b"\0") + struct.pack("<2h", *map(ax, self.stick))
         os.write(self.hid, d.ljust(64, b"\0"))
         time.sleep(settle)
+    def ev(self, *events, settle=.09):
+        """Raw events of an ordinary gamepad: (type, code, value)."""
+        os.write(self.hid, b"".join(struct.pack("<qqHHi", 0, 0, *e) for e in (*events, (0, 0, 0)))); time.sleep(settle)
+    def pad(self, *names):
+        for n in names: self.ev((1, PAD[n], 1)); self.ev((1, PAD[n], 0))
+    def axis(self, code, v): self.ev((3, code, v))
+    def pad_chord(self): self.ev((1, PAD["GUIDE"], 1)); self.pad("NORTH"); self.ev((1, PAD["GUIDE"], 0)); time.sleep(.15)
     def down(self, *b): self.held |= set(b); self.send()
     def up(self, *b): self.held -= set(b); self.send()
     def tap(self, *b):
@@ -233,6 +242,37 @@ def test_accents():
     check("a layout without accent keys offers none", d.keys(), "+Shift n -Shift"); d.close()
     d = Desk("us", variant="dvorak"); d.chord(); d.left(); d.right(*R(1130, ROW[4])); d.tap("RCLICK")
     check("Paste finds V on Dvorak", d.keys(), "+Ctrl . -Ctrl"); d.close()
+
+PAD = dict(SOUTH=0x130, EAST=0x131, NORTH=0x133, WEST=0x134, SELECT=0x13a, START=0x13b, GUIDE=0x13c, LS=0x13d, RS=0x13e, LB=0x136)
+def test_gamepad():
+    d = Desk(pad=1)
+    d.pad("SOUTH", "NORTH", "EAST"); check("xbox: nothing happens while hidden", (d.keys(), d.visible()), ("", False))
+    d.pad_chord(); check("xbox: Xbox button + X opens", (d.visible(), d.keys()), (True, "")); d.shot("pad-xbox")
+    d.pad("SOUTH"); check("xbox: A types the focused key", d.keys(), "g")
+    d.axis(0, 32767); d.axis(0, 0); d.pad("SOUTH"); check("xbox: left stick moves right", d.keys(), "h")
+    d.axis(1, -32768); d.axis(1, 0); d.pad("SOUTH"); check("xbox: left stick moves up", d.keys() in ("y", "u"), True)
+    d.axis(17, 1); d.axis(17, 0); d.axis(16, -1); d.axis(16, 0); d.pad("SOUTH"); check("xbox: d-pad moves down and left", d.keys() in ("g", "f"), True)
+    d.axis(3, 32767); d.axis(4, 32767); d.axis(3, 0); d.axis(4, 0); d.pad("RS", "LB", "SELECT")
+    check("xbox: right stick and spare buttons do nothing", d.keys(), "")
+    d.pad("NORTH"); d.pad("WEST"); check("xbox: X Backspace, Y Space", d.keys(), "Bksp Space")
+    d.axis(5, 255); d.axis(5, 0); check("xbox: RT is Enter", d.keys(), "Enter")
+    d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); d.pad("SOUTH"); k = d.keys().split()
+    check("xbox: LT is Shift only while held", len(k) == 4 and k == ["+Shift", k[3], "-Shift", k[3]], True)
+    d.pad("LS"); d.pad("LS"); check("xbox: LS is Caps Lock", d.keys().replace("+", ""), "Caps Caps")
+    d.ev((1, PAD["SOUTH"], 1)); time.sleep(.6); d.ev((1, PAD["SOUTH"], 0)); d.keys()
+    d.pad("START"); check("xbox: Menu moves to the top", (d.pixel(3, 3) != "3a6ea5", d.visible()), (True, False)); d.pad("START")
+    d.ev((1, PAD["EAST"], 1)); d.ev((1, PAD["EAST"], 0)); check("xbox: B closes", d.visible(), False)
+    d.keys(); d.pad("SOUTH"); check("xbox: typing stops once closed", d.keys(), "")
+    d.pad_chord(); time.sleep(.6); check("xbox: opens again", d.visible(), True)
+    d.pad_chord(); check("xbox: same buttons close", d.visible(), False)
+    open(P("steam"), "w").close(); time.sleep(.5); d.pad_chord(); check("xbox: stays away while Steam runs", d.visible(), False)
+    os.read(d.hid, 65536) # a real gamepad does not store what nobody reads
+    os.unlink(P("steam")); time.sleep(.5); d.pad_chord(); check("xbox: back after Steam", d.visible(), True)
+    d.close()
+    d = Desk(pad=2)
+    d.ev((1, PAD["GUIDE"], 1)); d.pad("WEST"); d.ev((1, PAD["GUIDE"], 0)); time.sleep(.15)
+    check("playstation: PS + square opens", d.visible(), True); d.shot("pad-sony")
+    d.pad("WEST"); d.pad("NORTH"); check("playstation: square Backspace, triangle Space", d.keys(), "Bksp Space"); d.close()
 
 def test_extra_keys():
     """Keys that only some countries' keyboards have, next to the Shift keys."""
