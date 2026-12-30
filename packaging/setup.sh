@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs Deckboard into your home folder. No root, no changes to SteamOS itself.
-# Nothing is ever deleted or overwritten: each version gets its own folder and
-# replaced files are kept with a date in their name.
+# Each version gets its own folder. The one used before stays, to step back to;
+# older ones are removed. "setup.sh uninstall" removes everything.
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 base=$HOME/.local/share/deckboard
@@ -10,19 +10,9 @@ auto=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/deckboard.desktop
 menu=$HOME/.local/share/applications/deckboard.desktop
 # This one lists Deckboard under System Settings > Keyboard > Virtual Keyboard.
 listing=$HOME/.local/share/applications/deckboard-virtual-keyboard.desktop
-stamp=$(date +%Y%m%d-%H%M%S)
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/deckboard/config
 
-keep() { # move an existing file or folder aside instead of replacing it
-	if [ -e "$1" ] || [ -L "$1" ]; then
-		mkdir -p "$base/kept"
-		mv -n -- "$1" "$base/kept/$(basename "$1").$stamp"
-	fi
-}
-write() { # write stdin to $1, keeping a different older file
-	local new; new=$(cat)
-	[ -f "$1" ] && [ "$(cat "$1")" = "$new" ] && return
-	keep "$1"; mkdir -p "$(dirname "$1")"; printf '%s\n' "$new" >"$1"
-}
+write() { mkdir -p "$(dirname "$1")"; cat >"$1"; } # write stdin to $1
 stop() { [ -x "$base/current/deckboard" ] && "$base/current/deckboard" quit 2>/dev/null || true; sleep .3; }
 vk() { busctl --user "$1" org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard enabled "${@:2}" 2>/dev/null; }
 selected() { # is Deckboard the virtual keyboard picked in System Settings?
@@ -56,12 +46,47 @@ use() {
 	start
 	echo "Now using version $1"
 }
+versions() { # all installed ones, oldest first
+	local d
+	for d in "$base"/versions/*/; do
+		if [ -f "$d/setup.sh" ] && [ -x "$d/deckboard" ]; then basename "$d"; fi
+	done | sort -V
+}
 list() {
 	echo "Installed versions:"
 	local cur; cur=$(readlink "$base/current" 2>/dev/null || true)
-	for v in "$base"/versions/*/; do
-		v=$(basename "$v"); [ "versions/$v" = "$cur" ] && echo "  $v  (in use)" || echo "  $v"
+	versions | while read -r v; do
+		[ "versions/$v" = "$cur" ] && echo "  $v  (in use)" || echo "  $v"
 	done
+}
+# Remove all versions but $1 and the one used before it ($2, else the newest other one).
+cleanup() {
+	local v prev=${2:-} gone=""
+	if [ -z "$prev" ] || [ "$prev" = "$1" ] || [ ! -x "$base/versions/$prev/deckboard" ]; then
+		prev=$(versions | grep -vxF -e "$1" | tail -n 1 || true)
+	fi
+	while read -r v; do
+		if [ "$v" = "$1" ] || [ "$v" = "$prev" ]; then continue; fi
+		rm -rf -- "$base/versions/$v"; gone="$gone $v"
+	done < <(versions)
+	rm -rf -- "$base/kept" # menu entries that versions before 0.4.2 had put aside
+	if [ -n "$gone" ]; then echo "Removed older versions:$gone"; fi
+	if [ -n "$prev" ]; then echo "Kept to step back to: $prev"; fi
+}
+uninstall() {
+	if selected; then # or KDE would go on looking for it
+		kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "" ||
+			echo "Please pick another virtual keyboard or None in System Settings yourself."
+	fi
+	stop
+	rm -f -- "$auto" "$menu" "$listing" "$conf"
+	rmdir -- "$(dirname "$conf")" 2>/dev/null || true
+	rm -rf -- "$base"
+	echo "Deckboard, its settings and all its versions are removed."
+	if [ -e /etc/udev/rules.d/60-deckboard.rules ] || [ -e /etc/modules-load.d/deckboard.conf ]; then
+		echo "The permission you gave it is still there. To take it back:"
+		echo "    sudo rm -f /etc/udev/rules.d/60-deckboard.rules /etc/modules-load.d/deckboard.conf"
+	fi
 }
 check() {
 	local ok=1
@@ -95,14 +120,17 @@ install)
 	v=$(cat "$here/VERSION")
 	dst=$base/versions/$v
 	if [ -d "$dst" ] && ! cmp -s "$here/deckboard" "$dst/deckboard"; then
-		mv -n -- "$dst" "$dst-until-$stamp" # same number, different build: keep both
+		replace=1 # same number, different build
 	fi
-	if [ ! -d "$dst" ]; then
+	before=$(readlink "$base/current" 2>/dev/null || true); before=${before#versions/}
+	if [ ! -d "$dst" ] || [ -n "${replace:-}" ]; then
 		mkdir -p "$base/versions"
-		cp -r "$here" "$dst"
+		rm -rf -- "$dst.new"
+		cp -r "$here" "$dst.new" # complete before the old one goes
+		rm -rf -- "$dst"
+		mv -- "$dst.new" "$dst"
 	fi
-	cfg=${XDG_CONFIG_HOME:-$HOME/.config}/deckboard/config
-	[ -e "$cfg" ] || { mkdir -p "$(dirname "$cfg")"; cp "$here/config.example" "$cfg"; }
+	[ -e "$conf" ] || { mkdir -p "$(dirname "$conf")"; cp "$here/config.example" "$conf"; }
 	write "$menu" <<EOF
 [Desktop Entry]
 Type=Application
@@ -116,6 +144,7 @@ EOF
 	rm -f -- "$auto"
 	list_in_settings
 	use "$v"
+	cleanup "$v" "$before"
 	check
 	if on_kde && ! selected; then
 		echo "Last step: pick Deckboard in System Settings > Keyboard > Virtual Keyboard. It stays off while another keyboard or None is picked."
@@ -125,7 +154,8 @@ EOF
 list) list ;;
 use) use "${2:?which version? see: setup.sh list}" ;;
 check) check ;;
-disable) stop; rm -f -- "$auto"; keep "$listing"; echo "Deckboard is off and will not start by itself. All files are kept. Turn on again: setup.sh enable" ;;
+disable) stop; rm -f -- "$auto"; rm -f -- "$listing"; echo "Deckboard is off and will not start by itself. It is still installed. Turn on again: setup.sh enable" ;;
 enable) list_in_settings; start; if ! on_kde || selected; then echo "Deckboard is on."; else echo "Deckboard is on the list again: System Settings > Keyboard > Virtual Keyboard."; fi ;;
-*) echo "usage: setup.sh [install|list|use VERSION|check|disable|enable]"; exit 2 ;;
+uninstall) uninstall ;;
+*) echo "usage: setup.sh [install|list|use VERSION|check|disable|enable|uninstall]"; exit 2 ;;
 esac

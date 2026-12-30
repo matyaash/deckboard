@@ -81,11 +81,18 @@ kwin = subprocess.Popen([os.environ.get("KWIN", "kwin_wayland"), "--wayland-disp
 assert until(lambda: os.path.exists(P("wl-k")), 15), open(P("kwin.log")).read()
 env.update(WAYLAND_DISPLAY="wl-k", XDG_CURRENT_DESKTOP="KDE", QT_QPA_PLATFORM="wayland")
 try:
-    if len(args) > 1: # upgrade from an older version
-        subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid) and pid()
-        check("older version runs first", bool(old))
-    print(subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
+    def select(path):
+        subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", path], env=env, check=True)
     listing = P(".local/share/applications/deckboard-virtual-keyboard.desktop")
+    if len(args) > 1: # upgrade from an older version
+        subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid, 2) and pid()
+        if not old: # from 0.4.1 on it only runs when picked
+            select(listing); check("older version runs once picked", until(pid)); time.sleep(.5); old = pid()
+            r = subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+            check("upgrading while picked goes straight to the new one", until(lambda: pid() not in (0, old) and parent(pid()) == kwin.pid
+                  and os.path.realpath(f"/proc/{pid()}/exe").endswith(open(DIST + "/VERSION").read().strip() + "/deckboard")))
+            select(""); check("and lets go of it", until(lambda: not pid()))
+    print(subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
     auto = P(".config/autostart/deckboard.desktop")
     time.sleep(1)
     if pid(): print("still there:", open(f"/proc/{pid()}/stat").read()[:60], open(f"/proc/{pid()}/cmdline").read(), os.path.realpath(f"/proc/{pid()}/exe"))
@@ -99,8 +106,6 @@ try:
     time.sleep(6); shot("kde-settings"); kcm.terminate(); kcm.wait()
 
     first = pid()
-    def select(path):
-        subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", path], env=env, check=True)
     select(listing)
     check("selecting it hands over to KWin", until(lambda: pid() not in (0, first) and parent(pid()) == kwin.pid))
     time.sleep(.5)
@@ -243,6 +248,10 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     print(run("list")); select(listing); until(pid); time.sleep(1); run("disable")
     check("disable stops it and takes it off the list", (until(lambda: not pid()), os.path.exists(listing)), (True, False))
     run("enable"); check("enable brings both back", (until(pid), os.path.exists(listing)), (True, True))
+    print(run("uninstall")); rc = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod"], env=env, capture_output=True, text=True).stdout.strip()
+    check("uninstall stops it, unpicks it and removes it", (until(lambda: not pid()), rc, os.path.exists(P(".local/share/deckboard")), os.path.exists(listing)), (True, "", False, False))
+    subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); select(listing)
+    check("it can be installed again", until(pid)); time.sleep(.5)
     p = pid(); kwin.terminate()
     try: kwin.wait(10)
     except subprocess.TimeoutExpired:

@@ -84,16 +84,18 @@ Deckboard has no language list of its own. It uses what you set in **System Sett
 
 Chinese, Japanese and Korean word input needs a separate program such as Fcitx.
 
-## Going back to an older version
+## Going back, turning it off, removing it
 
-Nothing is deleted. Every version stays in `~/.local/share/deckboard/versions/`.
+Installing keeps the version you used before and removes older ones. Your settings stay. To go further back,
+install the older download.
 
     ~/.local/share/deckboard/current/setup.sh list
-    ~/.local/share/deckboard/current/setup.sh use 0.1.0
+    ~/.local/share/deckboard/current/setup.sh use VERSION
     ~/.local/share/deckboard/current/setup.sh disable
     ~/.local/share/deckboard/current/setup.sh check
+    ~/.local/share/deckboard/current/setup.sh uninstall
 
-Settings: `~/.config/deckboard/config` (never overwritten by updates).
+`uninstall` removes every version, the menu entries and the settings.
 
 ## Differences from Steam's keyboard
 

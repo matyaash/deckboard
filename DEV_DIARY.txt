@@ -267,3 +267,20 @@ DISCOVERIES
 STILL OPEN
 - Reported from the real Deck: the trackpads sometimes stop responding for about
   5 seconds. Not reproduced and not looked into yet; planned for the next release.
+
+
+2026-12-30  v0.4.2  The installer cleans up, and can uninstall
+--------------------------------------------------------------
+- "Never delete" covers the workspace and GitHub, not installed software. So the
+  installer no longer piles up versions on the device.
+- Installing keeps the new version and the one that was in use before it, to step
+  back to, and removes the rest. The one in use counts, not the newest: whoever
+  stepped back did so for a reason. Settings stay.
+- It also removes the "kept" folder with menu entries put aside by older installers.
+- "setup.sh uninstall" removes all versions, menu entries and settings, and unpicks
+  Deckboard in System Settings, or KDE would go on looking for it.
+- Only folders that hold a Deckboard version are cleaned up. The first try let any
+  other folder take the place of the previous version, which was then removed.
+  Found by tests/setup.py, which tries it all in a pretend home folder.
+- The trackpads that stopped for about 5 seconds (open in v0.4.1): according to the
+  user this was the freeze fixed in 0.4.1. Closed, unless it comes back.

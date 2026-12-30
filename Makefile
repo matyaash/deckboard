@@ -33,6 +33,7 @@ build/virtual-keyboard-unstable-v1.h: tests/virtual-keyboard-unstable-v1.xml | b
 build/virtual-keyboard-unstable-v1.c: tests/virtual-keyboard-unstable-v1.xml | build
 	wayland-scanner private-code $< $@
 test: build/deckboard build/test-pointer build/test-keyboard
+	python3 tests/setup.py
 	python3 tests/run.py
 dist: build/deckboard
 	packaging/make-dist.sh
