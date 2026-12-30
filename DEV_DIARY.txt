@@ -311,3 +311,16 @@ DECISIONS
 - KDE's bug is not worked around: Deckboard would have to interfere with another
   program. The freeze can still happen when leaving Plasma Keyboard.
 - tests/kde.py --switch and --quit look for such freezes in any keyboard.
+
+
+2026-12-30  Correction: the freeze on the real Deck has another cause
+---------------------------------------------------------------------
+- The Deck has Plasma Keyboard 6.7.3. The KDE bug found for v0.4.3 needs 6.8 or newer,
+  so it is real but does not explain the report.
+- New from the user: System Settings freezes every now and then whatever they do, not
+  only when changing keyboards.
+- tools/freeze-log.py records on the Deck what freezes (all of KDE or only System
+  Settings) and which program waits for which. It changes nothing.
+
+STILL OPEN
+- The cause, and whether Deckboard has a part in it. Waiting for a recording.
