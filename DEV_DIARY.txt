@@ -240,3 +240,30 @@ DISCOVERIES
 STILL OPEN
 - Not tried with a real gamepad, on CachyOS, or on Plasma newer than 6.4.
 - Old gamepads that do not report as a standard gamepad are not recognised.
+
+
+2026-12-30  v0.4.1  Respect KDE's choice of keyboard
+----------------------------------------------------
+- Reported from the real Deck: Deckboard still appeared after another virtual
+  keyboard was picked in System Settings.
+- Decision: on KDE, Deckboard only runs while it is the one picked there. This
+  replaces the 0.2.0 decision to keep STEAM + X alive with another keyboard or
+  "None". It no longer starts at login by itself; KDE starts it. The app menu entry
+  still shows it once, until it is closed.
+- So a first install needs one more step: pick it in System Settings. The installer
+  says so and does not change the choice itself.
+- The L2/R2 hints vanish while that trackpad is touched. This was reported as a
+  problem, but Steam's keyboard has the same rule (the trigger then presses the key
+  under the cursor), so it was decided to keep it. A test now guards it: the left
+  pad hides only L2, the right pad only R2.
+
+DISCOVERIES
+- When KDE stopped Deckboard in the instant it was starting, both waited for each
+  other and KDE froze for up to 30 seconds. While starting, Deckboard now ends at
+  once when told to. Found by the tests, older versions have it too.
+- KDE tests that run at the same time shared their screenshots and disturbed each
+  other. Each run now has its own folder.
+
+STILL OPEN
+- Reported from the real Deck: the trackpads sometimes stop responding for about
+  5 seconds. Not reproduced and not looked into yet; planned for the next release.

@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = "--languages" in sys.argv
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 DIST = args[0]
-SHOTS = os.path.join(ROOT, "build/shots"); os.makedirs(SHOTS, exist_ok=True)
+SHOTS = os.path.join(ROOT, f"build/shots/kde-{os.getpid()}"); os.makedirs(SHOTS) # own folder: runs may overlap
 T = tempfile.mkdtemp(prefix="deckboard-kde-"); os.chmod(T, 0o700)
 P = lambda n: os.path.join(T, n)
 env = dict(os.environ, HOME=T, XDG_RUNTIME_DIR=T, XDG_CONFIG_HOME=P(".config"), XDG_CACHE_HOME=P(".cache"),
@@ -45,7 +45,7 @@ def shot(name):
 def drawn():  # the keyboard's own border colour along its bottom edge
     im = shot("kde-now"); return im.getpixel((300, im.height - 1)) == (0x23, 0x26, 0x2e)
 def pid():
-    try: p = int(open(P("deckboard.pid")).read()); os.kill(p, 0); return p
+    try: p = int(open(P("deckboard.pid")).read()); return p if open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[0] != "Z" else 0
     except (OSError, ValueError): return 0
 def parent(p): return int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
 BITS = dict(B=5, X=6, A=7, STEAM=13, MENU=14, LTOUCH=19)
@@ -56,6 +56,8 @@ def pad(down=(), up=(), lx=0):
 def tap(b): pad([b]); pad((), [b])
 def chord(): pad(["STEAM"]); pad(["X"]); pad((), ["X"]); pad((), ["STEAM"]); time.sleep(.3)
 pos = 0
+def unheard_chord(): # a real controller does not store what nobody reads
+    chord(); os.read(hid, 65536)
 def keys():
     global pos
     raw = open(P("keys"), "rb").read()[pos:]; pos += len(raw)
@@ -77,14 +79,18 @@ outer = socks()[0]
 kwin = subprocess.Popen([os.environ.get("KWIN", "kwin_wayland"), "--wayland-display", P(outer), "--width", "1280", "--height", "800",
                          "--socket", "wl-k"], env=env, stdout=subprocess.DEVNULL, stderr=open(P("kwin.log"), "w"))
 assert until(lambda: os.path.exists(P("wl-k")), 15), open(P("kwin.log")).read()
-env.update(WAYLAND_DISPLAY="wl-k", QT_QPA_PLATFORM="wayland")
+env.update(WAYLAND_DISPLAY="wl-k", XDG_CURRENT_DESKTOP="KDE", QT_QPA_PLATFORM="wayland")
 try:
     if len(args) > 1: # upgrade from an older version
         subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid) and pid()
         check("older version runs first", bool(old))
     print(subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
     listing = P(".local/share/applications/deckboard-virtual-keyboard.desktop")
-    check("started normally, outside KWin", until(pid) and parent(pid()) != kwin.pid)
+    auto = P(".config/autostart/deckboard.desktop")
+    time.sleep(1)
+    if pid(): print("still there:", open(f"/proc/{pid()}/stat").read()[:60], open(f"/proc/{pid()}/cmdline").read(), os.path.realpath(f"/proc/{pid()}/exe"))
+    check("not picked yet: it is off, the older one too", (pid(), os.path.exists(auto)), (0, False))
+    unheard_chord(); check("and STEAM+X opens nothing", drawn(), False)
     fi = subprocess.Popen([os.path.join(ROOT, "build/test-fakeinput")], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     def ev(*lines):
         for l in lines: fi.stdin.write(l + "\n"); fi.stdin.flush(); assert fi.stdout.readline() == "ok\n"; time.sleep(.05)
@@ -211,14 +217,37 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     p = pid(); r = subprocess.run([P(".local/share/deckboard/current/setup.sh"), "use", open(DIST + "/VERSION").read().strip()], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     check("switching versions restarts it inside KWin", until(lambda: pid() not in (0, p) and parent(pid()) == kwin.pid)); time.sleep(.5)
     p = pid(); select("")
-    check("deselecting it keeps STEAM+X alive", until(lambda: pid() not in (0, p) and parent(pid()) != kwin.pid)); time.sleep(.5)
-    chord(); check("STEAM+X still opens it", drawn()); chord()
+    check("picking None turns it off", until(lambda: not pid())); time.sleep(1)
+    unheard_chord(); check("STEAM+X opens nothing then", (pid(), drawn()), (0, False))
+    select(listing); check("picking it again brings it back", until(pid)); time.sleep(.5); chord(); check("with STEAM+X", drawn())
+    rival = P(".local/share/applications/rival.desktop")
+    open(rival, "w").write("[Desktop Entry]\nType=Application\nName=Rival\nExec=sleep 1000\nX-KDE-Wayland-VirtualKeyboard=true\n")
+    select(rival); check("picking another keyboard while open closes it", until(lambda: not pid())); time.sleep(1)
+    unheard_chord(); touch(300, 130); check("the other keyboard is left alone", (pid(), drawn()), (0, False))
+    D = P(".local/share/deckboard/current/deckboard")
+    menu = subprocess.Popen([D, "toggle"], env=env, stdin=subprocess.DEVNULL)
+    check("the app menu still shows it", until(drawn)); subprocess.run([D, "toggle"], env=env)
+    check("once: closing it ends it", until(lambda: menu.poll() is not None and not pid())); check("cleanly", menu.returncode, 0)
     setup = P(".local/share/deckboard/current/setup.sh")
     run = lambda *a: subprocess.run([setup, *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
-    print(run("list")); select(listing); time.sleep(1); run("disable")
+    # KWin waits for a keyboard it stops: also when that has only just started
+    select(listing); until(pid); time.sleep(.5); slow = 0
+    def enable(on):
+        t = time.time()
+        bus.send_and_get_reply(new_method_call(KW, "Set", "ssv", ("org.kde.kwin.VirtualKeyboard", "enabled", ("b", on))), timeout=40)
+        return time.time() - t
+    for ms in range(0, 60, 2):
+        enable(True); time.sleep(ms / 1000); slow = max(slow, enable(False))
+        if slow > 2: break
+    enable(True); check("stopping it while it starts does not freeze KDE", slow < 2 or f"{slow:.0f} s")
+    print(run("list")); select(listing); until(pid); time.sleep(1); run("disable")
     check("disable stops it and takes it off the list", (until(lambda: not pid()), os.path.exists(listing)), (True, False))
     run("enable"); check("enable brings both back", (until(pid), os.path.exists(listing)), (True, True))
-    p = pid(); kwin.terminate(); kwin.wait(10); check("ends with the desktop session", until(lambda: not pid()))
+    p = pid(); kwin.terminate()
+    try: kwin.wait(10)
+    except subprocess.TimeoutExpired:
+        print("KWin does not end; its children and threads:"); subprocess.run(["ps", "-eLo", "pid,ppid,stat,wchan:30,args"])
+    check("the desktop session ends", kwin.poll() is not None); check("ends with the desktop session", until(lambda: not pid()))
 finally:
     for p in (kwin, sway):
         if p.poll() is None: p.kill()

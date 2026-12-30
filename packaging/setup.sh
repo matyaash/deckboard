@@ -5,6 +5,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 base=$HOME/.local/share/deckboard
+# Versions before 0.4.1 also started at login, whatever keyboard was picked.
 auto=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/deckboard.desktop
 menu=$HOME/.local/share/applications/deckboard.desktop
 # This one lists Deckboard under System Settings > Keyboard > Virtual Keyboard.
@@ -28,23 +29,13 @@ selected() { # is Deckboard the virtual keyboard picked in System Settings?
 	local rc=${XDG_CONFIG_HOME:-$HOME/.config}/kwinrc
 	[ -f "$listing" ] && sed -n '/^\[Wayland\]/,/^\[/p' "$rc" 2>/dev/null | grep -q '^InputMethod.*/deckboard-virtual-keyboard.desktop$'
 }
+on_kde() { case ${XDG_CURRENT_DESKTOP:-} in *KDE*) ;; *) return 1 ;; esac; }
 start() {
 	if selected && [ "$(vk get-property)" = "b true" ]; then
 		vk set-property b false; vk set-property b true # KDE runs it, so KDE restarts it
-	elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
+	elif [ -n "${WAYLAND_DISPLAY:-}" ] && ! on_kde; then
 		setsid -f "$base/current/deckboard" daemon </dev/null >>"$base/log" 2>&1
 	fi
-}
-autostart() {
-	write "$auto" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Deckboard
-Comment=On-screen keyboard for when Steam is closed (STEAM + X)
-Exec="$base/current/deckboard" daemon
-Icon=input-keyboard-virtual
-OnlyShowIn=KDE;
-EOF
 }
 list_in_settings() {
 	write "$listing" <<EOF
@@ -89,7 +80,7 @@ check() {
 	done
 	[ $pad = 1 ] || { echo "PROBLEM: cannot access the Deck's controls"; ok=0; }
 	[ "${XDG_SESSION_TYPE:-}" = wayland ] || { echo "PROBLEM: this is not a Wayland session (you have '${XDG_SESSION_TYPE:-none}'); SteamOS 3.8 or newer uses it by default, elsewhere pick \"Plasma (Wayland)\" when logging in"; ok=0; }
-	if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+	if [ -n "${WAYLAND_DISPLAY:-}" ] && { ! on_kde || { selected && [ "$(vk get-property)" = "b true" ]; }; }; then
 		sleep 1
 		pgrep -r D,R,S -u "$(id -u)" -x deckboard >/dev/null || { echo "PROBLEM: Deckboard is not running. Last messages:"; tail -n 5 "$base/log" 2>/dev/null || true; ok=0; }
 	fi
@@ -122,17 +113,19 @@ Exec="$base/current/deckboard" toggle
 Icon=input-keyboard-virtual
 Categories=Utility;Accessibility;
 EOF
-	autostart
+	rm -f -- "$auto"
 	list_in_settings
 	use "$v"
 	check
-	echo "Close Steam, then press STEAM + X. On an ordinary gamepad: Xbox, PS or Home button + X (square on PlayStation)."
-	selected || echo "To open it by tapping a text field: System Settings > Keyboard > Virtual Keyboard > Deckboard."
+	if on_kde && ! selected; then
+		echo "Last step: pick Deckboard in System Settings > Keyboard > Virtual Keyboard. It stays off while another keyboard or None is picked."
+	fi
+	echo "Then close Steam and press STEAM + X. On an ordinary gamepad: Xbox, PS or Home button + X (square on PlayStation)."
 	;;
 list) list ;;
 use) use "${2:?which version? see: setup.sh list}" ;;
 check) check ;;
-disable) stop; keep "$auto"; keep "$listing"; echo "Deckboard is off and will not start by itself. All files are kept. Turn on again: setup.sh enable" ;;
-enable) autostart; list_in_settings; start; echo "Deckboard is on." ;;
+disable) stop; rm -f -- "$auto"; keep "$listing"; echo "Deckboard is off and will not start by itself. All files are kept. Turn on again: setup.sh enable" ;;
+enable) list_in_settings; start; if ! on_kde || selected; then echo "Deckboard is on."; else echo "Deckboard is on the list again: System Settings > Keyboard > Virtual Keyboard."; fi ;;
 *) echo "usage: setup.sh [install|list|use VERSION|check|disable|enable]"; exit 2 ;;
 esac

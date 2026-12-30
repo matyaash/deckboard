@@ -13,7 +13,7 @@ Needs SteamOS 3.8 or newer, or another recent Linux with KDE Plasma 6 on Wayland
 
     ./setup.sh
 
-Close Steam, press **STEAM + X**. You can also start "Deckboard" from the app menu or pin it to the taskbar.
+Pick Deckboard under **System Settings > Keyboard > Virtual Keyboard**, close Steam and press **STEAM + X**. You can also start "Deckboard" from the app menu or pin it to the taskbar.
 
 ## Use it as KDE's virtual keyboard
 
@@ -23,7 +23,8 @@ Deckboard is listed under **System Settings > Keyboard > Virtual Keyboard**. Pic
 - windows make room, so the keyboard does not cover what you type;
 - STEAM + X still opens it anywhere, also without a text field.
 
-If you pick another keyboard or "None", STEAM + X keeps working. While Steam runs, Deckboard stays
+If you pick another keyboard or "None", Deckboard is off, STEAM + X included. Only starting it from the
+app menu still shows it, until you close it. While Steam runs, Deckboard stays
 away in this mode too.
 
 A keyboard opened by a text field stays in that mode when you move it: at the top it lies over the

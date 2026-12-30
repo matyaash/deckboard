@@ -167,6 +167,11 @@ def test_trackpads():
     check("overlapping thumbs keep their order", d.keys(), "w l")
     d.left(); d.down("L2"); d.tap("RCLICK"); d.up("L2")
     check("left pad free: L2 is Shift", d.keys(), "+Shift l -Shift")
+    # As Steam does: a trigger that presses the key under the cursor is not Shift or Enter
+    hints = lambda: tuple(d.pixel(*p) == "b8bcbf" for p in ((152, 735), (1139, 691)))
+    d.left(); d.right(); check("L2 and R2 hints with the pads free", hints(), (True, True))
+    d.left(0, 0); check("left pad touched hides only L2", hints(), (False, True))
+    d.left(); d.right(0, 0); check("right pad touched hides only R2", hints(), (True, False))
     d.right(); d.tap("R2"); check("right pad free: R2 is Enter", d.keys(), "Enter")
     d.left(-1, 1); d.tap("LCLICK"); check("pad corner reaches the outer key", d.keys(), "`")
     d.left(*L(60, ROW[3])); d.tap("LCLICK"); d.shot("us-oneshot"); d.left(*L(KX["q"], ROW[1])); d.tap("LCLICK", "LCLICK")

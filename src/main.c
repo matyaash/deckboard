@@ -2055,7 +2055,8 @@ int main(int argc, char **argv)
 	if (!daemon && !quit && strcmp(cmd, "toggle")) {
 		puts("usage: deckboard [toggle|daemon|quit|--version]\n"
 		     "  toggle  show or hide the keyboard (starts it if needed)\n"
-		     "  daemon  wait in the background for STEAM + X\n"
+		     "  daemon  wait in the background for STEAM + X (KDE does this itself,\n"
+		     "          for the keyboard picked in System Settings)\n"
 		     "  quit    stop the background process");
 		return 2;
 	}
@@ -2064,15 +2065,21 @@ int main(int argc, char **argv)
 	sigset_t sigs;
 	sigemptyset(&sigs);
 	sigaddset(&sigs, SIGUSR1);
-	sigaddset(&sigs, SIGTERM);
-	sigaddset(&sigs, SIGINT);
 	sigprocmask(SIG_BLOCK, &sigs, NULL);
 	signal(SIGCHLD, SIG_IGN);
 
 	/* KWin hands its virtual keyboard a private connection. That copy takes over
 	 * from one started at login, so there is always exactly one. */
 	bool by_kwin = getenv("WAYLAND_SOCKET");
-	pid_t kwin = getppid(), other = 0;
+	pid_t other = 0;
+	/* KDE runs the keyboard that is picked in System Settings. Started any other way
+	 * there, we are not it: only show up when asked to, and leave once closed. */
+	const char *desktop = getenv("XDG_CURRENT_DESKTOP");
+	bool once = !by_kwin && desktop && strstr(desktop, "KDE");
+	if (once && daemon) {
+		fprintf(stderr, "deckboard: not the virtual keyboard picked in System Settings\n");
+		return 0;
+	}
 	int lock = single_instance(&other);
 	for (int i = 0; by_kwin && lock < 0 && i < 60; i++) {
 		if (other > 0 && i % 20 == 0)
@@ -2120,10 +2127,15 @@ int main(int argc, char **argv)
 	layouts_start();
 	if (im && im_panel)
 		im_start();
+	/* Only now: while starting we wait for KWin's answers. If it stops us meanwhile it
+	 * waits for us too, for 30 seconds, unless the signal simply ends us. */
+	sigaddset(&sigs, SIGTERM);
+	sigaddset(&sigs, SIGINT);
+	sigprocmask(SIG_BLOCK, &sigs, NULL);
 	int sfd = signalfd(-1, &sigs, SFD_CLOEXEC | SFD_NONBLOCK);
 
 	int64_t steam_check = 0, hid_check = 0, pads_next = 0;
-	bool show_first = !daemon, deselected = false;
+	bool show_first = !daemon;
 	while (running) {
 		int64_t now = now_ms();
 		if (now >= steam_check) {
@@ -2168,6 +2180,8 @@ int main(int argc, char **argv)
 			if (!visible)
 				fprintf(stderr, "deckboard: Steam is running, use its own keyboard\n");
 		}
+		if (once && !visible && !releasing)
+			break;
 		if (field_gone && now >= field_gone) {
 			field_gone = 0;
 			if (panel)
@@ -2240,10 +2254,9 @@ int main(int argc, char **argv)
 		if (p[1].revents) {
 			struct signalfd_siginfo si;
 			while (read(sfd, &si, sizeof si) == sizeof si) {
-				if (si.ssi_signo != SIGUSR1) {
+				if (si.ssi_signo != SIGUSR1)
 					running = false;
-					deselected = by_kwin && (pid_t)si.ssi_pid == kwin;
-				} else if (visible)
+				else if (visible)
 					hide();
 				else
 					show();
@@ -2266,16 +2279,5 @@ int main(int argc, char **argv)
 	if (hid >= 0 && grabbed)
 		deck_release(hid);
 	wl_display_flush(display);
-	if (deselected && fork() == 0) {
-		/* Another virtual keyboard (or none) was picked in System Settings.
-		 * STEAM + X should go on working, so carry on outside of KWin. */
-		setsid();
-		int null = open("/dev/null", O_RDWR);
-		dup2(null, 0);
-		dup2(null, 1);
-		close(lock);
-		execv(argv[0], (char *[]){argv[0], "daemon", NULL});
-		_exit(1);
-	}
 	return 0;
 }
