@@ -185,3 +185,21 @@ DISCOVERIES
   letter. It now looks for V in the layout.
 - KDE uses at most four layouts, even if more are listed. Not our limit.
 - Tested on KDE 6.4.5 with Czech, Greek, Ukrainian, German, Arabic, French, Hebrew.
+
+
+2026-12-30  How to distribute it (discussed, not built)
+-------------------------------------------------------
+- For now it stays as it is: a download with setup.sh, installed in the home
+  folder. SteamOS updates replace the system part but leave the home folder alone.
+- Preferred for later: a self-installing AppImage of about 1 MB with a small
+  Install / Update / Remove window. It unpacks the keyboard into the home folder,
+  because KDE starts it at login from a fixed place. A check at login would keep
+  the unpacked copy in step with the AppImage (updated or removed).
+- Updates through Gear Lever, plus our own button: Gear Lever's page says its
+  development is suspended.
+- Not Flatpak: it would need access to all devices, could not see whether Steam
+  runs, and Flathub does not accept AI-written packaging files.
+- Not a pacman package: lost with every SteamOS update.
+- "Never delete" applies to the workspace and GitHub, not to installed software.
+  So a later installer may replace old versions and remove everything.
+- Still open: a licence for the repository.
