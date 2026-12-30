@@ -7,6 +7,8 @@ here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 base=$HOME/.local/share/deckboard
 auto=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/deckboard.desktop
 menu=$HOME/.local/share/applications/deckboard.desktop
+# This one lists Deckboard under System Settings > Keyboard > Virtual Keyboard.
+listing=$HOME/.local/share/applications/deckboard-virtual-keyboard.desktop
 stamp=$(date +%Y%m%d-%H%M%S)
 
 keep() { # move an existing file or folder aside instead of replacing it
@@ -21,8 +23,15 @@ write() { # write stdin to $1, keeping a different older file
 	keep "$1"; mkdir -p "$(dirname "$1")"; printf '%s\n' "$new" >"$1"
 }
 stop() { [ -x "$base/current/deckboard" ] && "$base/current/deckboard" quit 2>/dev/null || true; sleep .3; }
+vk() { busctl --user "$1" org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard enabled "${@:2}" 2>/dev/null; }
+selected() { # is Deckboard the virtual keyboard picked in System Settings?
+	local rc=${XDG_CONFIG_HOME:-$HOME/.config}/kwinrc
+	[ -f "$listing" ] && sed -n '/^\[Wayland\]/,/^\[/p' "$rc" 2>/dev/null | grep -q '^InputMethod.*/deckboard-virtual-keyboard.desktop$'
+}
 start() {
-	if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+	if selected && [ "$(vk get-property)" = "b true" ]; then
+		vk set-property b false; vk set-property b true # KDE runs it, so KDE restarts it
+	elif [ -n "${WAYLAND_DISPLAY:-}" ]; then
 		setsid -f "$base/current/deckboard" daemon </dev/null >>"$base/log" 2>&1
 	fi
 }
@@ -35,6 +44,18 @@ Comment=On-screen keyboard for when Steam is closed (STEAM + X)
 Exec="$base/current/deckboard" daemon
 Icon=input-keyboard-virtual
 OnlyShowIn=KDE;
+EOF
+}
+list_in_settings() {
+	write "$listing" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Deckboard
+Comment=Steam Deck keyboard with trackpad controls
+Exec="$base/current/deckboard" daemon
+Icon=input-keyboard-virtual
+NoDisplay=true
+X-KDE-Wayland-VirtualKeyboard=true
 EOF
 }
 use() {
@@ -65,6 +86,7 @@ check() {
 		sleep 1
 		pgrep -r D,R,S -u "$(id -u)" -x deckboard >/dev/null || { echo "PROBLEM: Deckboard is not running. Last messages:"; tail -n 5 "$base/log" 2>/dev/null || true; ok=0; }
 	fi
+	if selected; then echo "Deckboard is the virtual keyboard selected in System Settings."; fi
 	pgrep -x steam >/dev/null && echo "Note: Steam is running, so Deckboard stays out of the way until you exit it."
 	[ $ok = 1 ] && echo "All checks passed."
 	return 0
@@ -94,14 +116,16 @@ Icon=input-keyboard-virtual
 Categories=Utility;Accessibility;
 EOF
 	autostart
+	list_in_settings
 	use "$v"
 	check
 	echo "Close Steam, then press STEAM + X."
+	selected || echo "To open it by tapping a text field: System Settings > Keyboard > Virtual Keyboard > Deckboard."
 	;;
 list) list ;;
 use) use "${2:?which version? see: setup.sh list}" ;;
 check) check ;;
-disable) stop; keep "$auto"; echo "Deckboard is off and will not start by itself. All files are kept. Turn on again: setup.sh enable" ;;
-enable) autostart; start; echo "Deckboard is on." ;;
+disable) stop; keep "$auto"; keep "$listing"; echo "Deckboard is off and will not start by itself. All files are kept. Turn on again: setup.sh enable" ;;
+enable) autostart; list_in_settings; start; echo "Deckboard is on." ;;
 *) echo "usage: setup.sh [install|list|use VERSION|check|disable|enable]"; exit 2 ;;
 esac

@@ -1,9 +1,10 @@
 VERSION := $(shell cat VERSION)
-PKGS := wayland-client cairo pangocairo fontconfig xkbcommon
+PKGS := wayland-client cairo pangocairo fontconfig xkbcommon libsystemd
 CFLAGS ?= -O2 -g
 CFLAGS += -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -DVERSION='"$(VERSION)"' -Ibuild $(shell pkg-config --cflags $(PKGS))
 LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
-PROTO := wlr-layer-shell-unstable-v1 fractional-scale-v1 viewporter xdg-shell
+PROTO := wlr-layer-shell-unstable-v1 fractional-scale-v1 viewporter xdg-shell input-method-unstable-v1 \
+	xdg-output-unstable-v1
 HDR := $(PROTO:%=build/%.h)
 OBJ := build/main.o build/deck.o build/typer.o $(PROTO:%=build/%.o)
 
@@ -37,3 +38,11 @@ dist: build/deckboard
 	packaging/make-dist.sh
 .PHONY: test dist
 .SECONDARY:
+
+# KDE test, on a machine with Plasma 6: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH
+build/test-fakeinput: tests/fakeinput.c build/fake-input.h build/fake-input.o
+	$(CC) $(CFLAGS) -o $@ $< build/fake-input.o $(LDLIBS)
+build/fake-input.h: tests/fake-input.xml | build
+	wayland-scanner client-header $< $@
+build/fake-input.c: tests/fake-input.xml | build
+	wayland-scanner private-code $< $@

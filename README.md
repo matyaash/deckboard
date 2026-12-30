@@ -15,6 +15,17 @@ Needs SteamOS 3.8 or newer (Wayland desktop). No root and no changes to the syst
 
 Close Steam, press **STEAM + X**. You can also start "Deckboard" from the app menu or pin it to the taskbar.
 
+## Use it as KDE's virtual keyboard
+
+Deckboard is listed under **System Settings > Keyboard > Virtual Keyboard**. Pick it there and:
+
+- tapping a text field with a finger opens it, leaving the field closes it; a mouse click does not open it;
+- windows make room, so the keyboard does not cover what you type;
+- STEAM + X still opens it anywhere, also without a text field.
+
+If you pick another keyboard or "None", STEAM + X keeps working. While Steam runs, Deckboard stays
+away in this mode too. When moved to the top of the screen, windows do not make room for it.
+
 ## Controls
 
 | Control | Does |
@@ -63,5 +74,7 @@ Settings: `~/.config/deckboard/config` (never overwritten by updates).
 ## Build
 
     make && make test && make dist
+    make build/test-fakeinput && dbus-run-session -- python3 tests/kde.py dist/deckboard-VERSION
 
-Needs wayland, cairo, pango, fontconfig, xkbcommon development files; tests need sway and grim.
+Needs wayland, cairo, pango, fontconfig, xkbcommon and systemd (D-Bus) development files; tests need sway and grim. The
+second line tests it as a virtual keyboard and needs Plasma 6.

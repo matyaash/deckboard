@@ -88,3 +88,39 @@ NOT YET VERIFIED ON A REAL DECK
   0.1.0 crashes there in the same way, 0.1.1 opens, types and closes.
 - The installer said all was well although the program had crashed. It now checks
   that Deckboard is still running after the start.
+
+
+2026-12-30  v0.2.0  A regular KDE virtual keyboard
+--------------------------------------------------
+- 0.1.1 was confirmed to work on the real Deck.
+- Wanted: it should be listed among the virtual keyboards and act like one.
+
+DECISIONS
+- KDE lists every program whose .desktop file has X-KDE-Wayland-VirtualKeyboard.
+  That needs its own file, because the app menu entry has a different command.
+- The installer lists Deckboard but does not select it. That choice belongs to
+  the user, in System Settings.
+- Two ways to appear. Opened by a text field, KDE places it and moves windows out
+  of the way. Opened by STEAM + X, or at the top, we place it ourselves as before,
+  because KDE only shows its own kind for a finger and only at the bottom.
+- There is always exactly one copy. The one KDE starts takes over from the one
+  started at login. When deselected it starts itself again outside KDE, so
+  STEAM + X never stops working.
+- Typing still goes through the virtual keyboard device, not KDE's text protocol:
+  it works in every program, also those without text field support.
+- While Steam runs it stays away in this mode too (scope from day one).
+
+DISCOVERIES
+- KDE (6.4) does not tell a virtual keyboard whether it is really on screen, and
+  sends no signal when it first appears. We need to know, to take the trackpads.
+  The trick: KDE only asks for the next picture of windows it draws, so the first
+  such request tells us to look up the state.
+- Moving with Tab closes one text field before opening the next. Waiting 150 ms
+  avoids flicker.
+- KDE waits for the keyboard program when stopping it, so we must never wait for
+  KDE. All calls to it are asynchronous.
+- KDE does not restart a keyboard that quits normally. After an update the
+  installer switches the virtual keyboard off and on, so KDE shows a short message.
+- New dependency: libsystemd (for D-Bus), which SteamOS always has.
+- Tested with real KWin and System Settings 6.4.5 from Ubuntu 25.10 in a separate
+  folder. Not yet tried on the Deck in this mode: a real finger, and lock screen.

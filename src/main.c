@@ -21,13 +21,16 @@
 #include <sys/mman.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
+#include <systemd/sd-bus.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
 #include "fractional-scale-v1.h"
+#include "input-method-unstable-v1.h"
 #include "viewporter.h"
 #include "wlr-layer-shell-unstable-v1.h"
+#include "xdg-output-unstable-v1.h"
 
 /* ---------- look (logical pixels) ---------- */
 enum { PANEL_MAX_W = 1280, CAP_H = 44, ROW_H = 47, ROWS = 5, PANEL_H = ROWS * ROW_H + 4,
@@ -41,7 +44,8 @@ enum { PANEL_MAX_W = 1280, CAP_H = 44, ROW_H = 47, ROWS = 5, PANEL_H = ROWS * RO
 #define FONT "Motiva Sans, Noto Sans, sans-serif"
 
 /* ---------- timing (ms) ---------- */
-enum { LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NAV_REPEAT = 120, FLASH = 300 };
+enum { LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NAV_REPEAT = 120, FLASH = 300,
+       FIELD_CHANGE = 150 };
 
 /* ---------- config ---------- */
 static struct {
@@ -131,6 +135,20 @@ static int surf_w, scale120 = 120;
 static double panel_x, panel_w;
 static bool configured;
 
+/* When picked under System Settings > Virtual Keyboard, KWin starts us itself and
+ * offers the input method protocol. It then tells us about text fields and decides
+ * whether the keyboard appears (it does for a finger, not for a mouse). */
+static struct zwp_input_method_v1 *im;
+static struct zwp_input_panel_v1 *im_panel;
+static struct zwp_input_method_context_v1 *im_ctx;	/* the text field in use */
+static struct zwp_input_panel_surface_v1 *panel;	/* set: KWin places and shows us */
+static bool from_field;		/* opened by a text field, so it closes with it */
+static int64_t field_gone;	/* deadline for a next text field to take over */
+static sd_bus *bus;
+static uintptr_t panel_no;	/* tells answers about an earlier panel apart */
+static struct zxdg_output_manager_v1 *output_mgr;
+static struct output { uint32_t name; struct wl_output *wl; struct zxdg_output_v1 *xdg; int w; } outputs[8];
+
 struct buffer { struct wl_buffer *wl; void *map; size_t size; int w, h; bool busy; };
 static struct buffer buffers[3];
 
@@ -140,6 +158,7 @@ static struct xkb_state *xstate;
 static int group;
 
 static void hide(void);
+static void move_panel(void);
 static void show(void);
 
 static int64_t now_ms(void)
@@ -391,10 +410,8 @@ static void type_key(struct key *k)
 		break;
 	case CLOSE:
 		if (shift) {
-			cfg.top = !cfg.top;
 			end_oneshots();
-			hide();
-			show();
+			move_panel();
 		} else {
 			hide();
 		}
@@ -695,9 +712,7 @@ static void controller_visible(void)
 		}
 	}
 	if (pressed & B(BI_MENU)) {
-		cfg.top = !cfg.top;
-		hide();
-		show();
+		move_panel();
 	} else if (pressed & B(BI_B)) {
 		hide();
 	}
@@ -1089,11 +1104,15 @@ static struct buffer *buffer_get(int w, int h)
 }
 
 static void render(void);
+static void ask_visible(void);
 static void frame_done(void *d, struct wl_callback *cb, uint32_t t)
 {
 	(void)d, (void)t;
 	wl_callback_destroy(cb);
 	frame_cb = NULL;
+	/* KWin only asks for the next frame of a window it really draws. */
+	if (panel && !visible)
+		ask_visible();
 }
 static const struct wl_callback_listener frame_listener = {frame_done};
 
@@ -1154,12 +1173,9 @@ static void preferred_scale(void *d, struct wp_fractional_scale_v1 *f, uint32_t 
 }
 static const struct wp_fractional_scale_v1_listener frac_listener = {preferred_scale};
 
-static void show(void)
+static void surface_create(void)
 {
-	if (visible || steam_running)
-		return;
 	kde_layouts("getLayout", true);
-	visible = true;
 	configured = false;
 	surface = wl_compositor_create_surface(compositor);
 	if (viewporter && scale_mgr) {
@@ -1167,17 +1183,32 @@ static void show(void)
 		frac = wp_fractional_scale_manager_v1_get_fractional_scale(scale_mgr, surface);
 		wp_fractional_scale_v1_add_listener(frac, &frac_listener, NULL);
 	}
-	layer = zwlr_layer_shell_v1_get_layer_surface(layer_shell, surface, NULL,
-						      ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "deckboard");
-	zwlr_layer_surface_v1_add_listener(layer, &layer_listener, NULL);
-	zwlr_layer_surface_v1_set_size(layer, 0, PANEL_H);
-	zwlr_layer_surface_v1_set_anchor(layer,
-		(cfg.top ? ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP : ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) |
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
-	zwlr_layer_surface_v1_set_exclusive_zone(layer, cfg.cover_panel ? -1 : 0);
-	zwlr_layer_surface_v1_set_keyboard_interactivity(layer, 0); /* never steal focus */
-	wl_surface_commit(surface);
+}
 
+static void surface_destroy(void)
+{
+	if (!surface)
+		return;
+	if (frame_cb)
+		wl_callback_destroy(frame_cb);
+	if (frac)
+		wp_fractional_scale_v1_destroy(frac);
+	if (viewport)
+		wp_viewport_destroy(viewport);
+	if (layer)
+		zwlr_layer_surface_v1_destroy(layer);
+	if (panel)
+		zwp_input_panel_surface_v1_destroy(panel);
+	wl_surface_destroy(surface);
+	frame_cb = NULL, frac = NULL, viewport = NULL, layer = NULL, panel = NULL, surface = NULL;
+	for (int i = 0; i < 3; i++)
+		buffer_drop(&buffers[i]);
+}
+
+/* The keyboard is on screen: take the controller. */
+static void now_visible(void)
+{
+	visible = true;
 	focus = &keys[33];
 	ignore_buttons = deck.buttons;
 	releasing = false;
@@ -1188,8 +1219,31 @@ static void show(void)
 	}
 }
 
+/* Place the keyboard ourselves: works anywhere, with or without a text field. */
+static void show(void)
+{
+	if (visible || steam_running)
+		return;
+	surface_destroy(); /* a panel KWin chose not to show */
+	surface_create();
+	layer = zwlr_layer_shell_v1_get_layer_surface(layer_shell, surface, NULL,
+						      ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "deckboard");
+	zwlr_layer_surface_v1_add_listener(layer, &layer_listener, NULL);
+	zwlr_layer_surface_v1_set_size(layer, 0, PANEL_H);
+	zwlr_layer_surface_v1_set_anchor(layer,
+		(cfg.top ? ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP : ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) |
+		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+	zwlr_layer_surface_v1_set_exclusive_zone(layer, cfg.cover_panel ? -1 : 0);
+	zwlr_layer_surface_v1_set_keyboard_interactivity(layer, 0); /* never steal focus */
+	wl_surface_commit(surface);
+	now_visible();
+}
+
 static void hide(void)
 {
+	surface_destroy();
+	from_field = false;
+	field_gone = 0;
 	if (!visible)
 		return;
 	visible = false;
@@ -1207,22 +1261,160 @@ static void hide(void)
 	memset(slots, 0, sizeof slots);
 	for (int i = 0; i < NKEYS; i++)
 		keys[i].flash = 0;
-	if (frame_cb)
-		wl_callback_destroy(frame_cb);
-	frame_cb = NULL;
-	if (frac)
-		wp_fractional_scale_v1_destroy(frac);
-	if (viewport)
-		wp_viewport_destroy(viewport);
-	zwlr_layer_surface_v1_destroy(layer);
-	wl_surface_destroy(surface);
-	frac = NULL, viewport = NULL, layer = NULL, surface = NULL;
-	for (int i = 0; i < 3; i++)
-		buffer_drop(&buffers[i]);
 	if (grabbed) {
 		releasing = true;
 		release_time = now_ms() + 3000;
 	}
+}
+
+static void move_panel(void)
+{
+	bool f = from_field;
+	cfg.top = !cfg.top;
+	hide();
+	show();
+	from_field = f;
+}
+
+/* ================= KDE virtual keyboard ================= */
+
+#define KWIN_VK "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard"
+
+/* Only asynchronous calls here: KWin waits for us when it stops us. */
+static int visible_reply(sd_bus_message *m, void *no, sd_bus_error *e)
+{
+	(void)e;
+	int on = 0;
+	if (!panel || (uintptr_t)no != panel_no)
+		return 0;
+	if (sd_bus_message_is_method_error(m, NULL) || sd_bus_message_read(m, "v", "b", &on) < 0)
+		on = true; /* cannot tell, but it was drawn */
+	if (on && !visible && !steam_running)
+		now_visible();
+	if (on && im_ctx)
+		field_gone = 0;
+	else if (!on && visible)
+		field_gone = now_ms() + FIELD_CHANGE;
+	return 0;
+}
+
+static void ask_visible(void)
+{
+	if (!bus || sd_bus_call_method_async(bus, NULL, "org.kde.KWin", "/VirtualKeyboard",
+			"org.freedesktop.DBus.Properties", "Get", visible_reply, (void *)panel_no,
+			"ss", "org.kde.kwin.VirtualKeyboard", "visible") < 0)
+		if (!visible)
+			now_visible();
+}
+
+static int visible_changed(sd_bus_message *m, void *d, sd_bus_error *e)
+{
+	(void)m, (void)d, (void)e;
+	if (panel)
+		ask_visible();
+	return 0;
+}
+
+static int will_show_reply(sd_bus_message *m, void *d, sd_bus_error *e)
+{
+	(void)d, (void)e;
+	int on = 0;
+	if (im_ctx && !surface && sd_bus_message_read(m, "b", &on) >= 0 && on) {
+		show();
+		from_field = visible;
+	}
+	return 0;
+}
+
+/* A text field wants input. KWin repeats this when it is tapped again. */
+static void field_ready(void)
+{
+	field_gone = 0;
+	if (surface || steam_running)
+		return;
+	if (cfg.top) { /* KWin only places keyboards at the bottom */
+		if (bus)
+			sd_bus_call_method_async(bus, NULL, KWIN_VK, "willShowOnActive", will_show_reply, NULL, "");
+		return;
+	}
+	surf_w = PANEL_MAX_W;
+	struct output *o = NULL;
+	for (size_t i = 0; i < sizeof outputs / sizeof *outputs; i++)
+		if (outputs[i].w > 0) {
+			o = o ? o : &outputs[i];
+			surf_w = outputs[i].w < surf_w ? outputs[i].w : surf_w;
+		}
+	if (!o)
+		return;
+	surface_create();
+	panel_no++;
+	panel = zwp_input_panel_v1_get_input_panel_surface(im_panel, surface);
+	zwp_input_panel_surface_v1_set_toplevel(panel, o->wl, ZWP_INPUT_PANEL_SURFACE_V1_POSITION_CENTER_BOTTOM);
+	struct wl_region *r = wl_compositor_create_region(compositor);
+	wl_region_add(r, 0, 0, surf_w, PANEL_H);
+	wl_surface_set_input_region(surface, r);
+	wl_region_destroy(r);
+	panel_w = surf_w;
+	panel_x = 0;
+	configured = dirty = from_field = true;
+	layout();
+}
+
+static void c_text(void *d, struct zwp_input_method_context_v1 *c, const char *t, uint32_t cur, uint32_t a)
+{ (void)d, (void)c, (void)t, (void)cur, (void)a; }
+static void c_reset(void *d, struct zwp_input_method_context_v1 *c) { (void)d, (void)c; }
+static void c_type(void *d, struct zwp_input_method_context_v1 *c, uint32_t hint, uint32_t purpose)
+{
+	(void)d, (void)hint, (void)purpose;
+	if (c == im_ctx)
+		field_ready();
+}
+static void c_action(void *d, struct zwp_input_method_context_v1 *c, uint32_t b, uint32_t i)
+{ (void)d, (void)c, (void)b, (void)i; }
+static void c_commit(void *d, struct zwp_input_method_context_v1 *c, uint32_t s) { (void)d, (void)c, (void)s; }
+static void c_lang(void *d, struct zwp_input_method_context_v1 *c, const char *l) { (void)d, (void)c, (void)l; }
+static const struct zwp_input_method_context_v1_listener ctx_listener = {
+	c_text, c_reset, c_type, c_action, c_commit, c_lang};
+
+static void im_activate(void *d, struct zwp_input_method_v1 *m, struct zwp_input_method_context_v1 *c)
+{
+	(void)d, (void)m;
+	im_ctx = c;
+	zwp_input_method_context_v1_add_listener(c, &ctx_listener, NULL);
+}
+static void im_deactivate(void *d, struct zwp_input_method_v1 *m, struct zwp_input_method_context_v1 *c)
+{
+	(void)d, (void)m;
+	if (c == im_ctx) {
+		im_ctx = NULL;
+		if (from_field) /* wait a moment: Tab goes straight to the next field */
+			field_gone = now_ms() + FIELD_CHANGE;
+	}
+	if (c)
+		zwp_input_method_context_v1_destroy(c);
+}
+static const struct zwp_input_method_v1_listener im_listener = {im_activate, im_deactivate};
+
+static void xo_pos(void *d, struct zxdg_output_v1 *o, int32_t x, int32_t y) { (void)d, (void)o, (void)x, (void)y; }
+static void xo_size(void *d, struct zxdg_output_v1 *o, int32_t w, int32_t h)
+{
+	(void)o, (void)h;
+	((struct output *)d)->w = w;
+}
+static void xo_done(void *d, struct zxdg_output_v1 *o) { (void)d, (void)o; }
+static const struct zxdg_output_v1_listener xo_listener = {.logical_position = xo_pos, .logical_size = xo_size,
+							   .done = xo_done};
+
+static void im_start(void)
+{
+	zwp_input_method_v1_add_listener(im, &im_listener, NULL);
+	if (sd_bus_open_user(&bus) < 0) {
+		bus = NULL;
+		fprintf(stderr, "deckboard: no D-Bus session\n");
+		return;
+	}
+	sd_bus_match_signal_async(bus, NULL, NULL, "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard",
+				  "visibleChanged", visible_changed, NULL, NULL);
 }
 
 /* ================= touch, mouse, keymap ================= */
@@ -1372,6 +1564,14 @@ static void seat_caps(void *d, struct wl_seat *s, uint32_t have)
 static void seat_name(void *d, struct wl_seat *s, const char *n) { (void)d, (void)s, (void)n; }
 static const struct wl_seat_listener seat_listener = {seat_caps, seat_name};
 
+static void output_size(struct output *o)
+{
+	if (!o->wl || o->xdg || !output_mgr)
+		return;
+	o->xdg = zxdg_output_manager_v1_get_xdg_output(output_mgr, o->wl);
+	zxdg_output_v1_add_listener(o->xdg, &xo_listener, o);
+}
+
 static void global_add(void *d, struct wl_registry *r, uint32_t name, const char *i, uint32_t v)
 {
 	(void)d;
@@ -1388,8 +1588,33 @@ static void global_add(void *d, struct wl_registry *r, uint32_t name, const char
 		viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
 	else if (!strcmp(i, "wp_fractional_scale_manager_v1"))
 		scale_mgr = wl_registry_bind(r, name, &wp_fractional_scale_manager_v1_interface, 1);
+	else if (!strcmp(i, "zwp_input_method_v1"))
+		im = wl_registry_bind(r, name, &zwp_input_method_v1_interface, 1);
+	else if (!strcmp(i, "zwp_input_panel_v1"))
+		im_panel = wl_registry_bind(r, name, &zwp_input_panel_v1_interface, 1);
+	else if (!strcmp(i, "zxdg_output_manager_v1")) {
+		output_mgr = wl_registry_bind(r, name, &zxdg_output_manager_v1_interface, 1);
+		for (size_t n = 0; n < sizeof outputs / sizeof *outputs; n++)
+			output_size(&outputs[n]);
+	} else if (!strcmp(i, "wl_output"))
+		for (size_t n = 0; n < sizeof outputs / sizeof *outputs; n++)
+			if (!outputs[n].wl) {
+				outputs[n] = (struct output){name, wl_registry_bind(r, name, &wl_output_interface, 1)};
+				output_size(&outputs[n]);
+				break;
+			}
 }
-static void global_gone(void *d, struct wl_registry *r, uint32_t n) { (void)d, (void)r, (void)n; }
+static void global_gone(void *d, struct wl_registry *r, uint32_t name)
+{
+	(void)d, (void)r;
+	for (size_t n = 0; n < sizeof outputs / sizeof *outputs; n++)
+		if (outputs[n].wl && outputs[n].name == name) {
+			if (outputs[n].xdg)
+				zxdg_output_v1_destroy(outputs[n].xdg);
+			wl_output_destroy(outputs[n].wl);
+			outputs[n] = (struct output){0};
+		}
+}
 static const struct wl_registry_listener registry_listener = {global_add, global_gone};
 
 /* ================= environment ================= */
@@ -1526,8 +1751,17 @@ int main(int argc, char **argv)
 	sigprocmask(SIG_BLOCK, &sigs, NULL);
 	signal(SIGCHLD, SIG_IGN);
 
-	pid_t other = 0;
+	/* KWin hands its virtual keyboard a private connection. That copy takes over
+	 * from one started at login, so there is always exactly one. */
+	bool by_kwin = getenv("WAYLAND_SOCKET");
+	pid_t kwin = getppid(), other = 0;
 	int lock = single_instance(&other);
+	for (int i = 0; by_kwin && lock < 0 && i < 60; i++) {
+		if (other > 0 && i % 20 == 0)
+			kill(other, SIGTERM);
+		usleep(50000);
+		lock = single_instance(&other);
+	}
 	if (lock < 0) {
 		if (daemon) {
 			fprintf(stderr, "deckboard: already running\n");
@@ -1561,16 +1795,18 @@ int main(int argc, char **argv)
 		fprintf(stderr, "deckboard: this desktop lacks the layer-shell protocol\n");
 		return 1;
 	}
+	if (im && im_panel)
+		im_start();
 	int sfd = signalfd(-1, &sigs, SFD_CLOEXEC | SFD_NONBLOCK);
 
 	int64_t steam_check = 0, hid_check = 0;
-	bool show_first = !daemon;
+	bool show_first = !daemon, deselected = false;
 	while (running) {
 		int64_t now = now_ms();
 		if (now >= steam_check) {
 			steam_check = now + (test_mode ? 200 : 2000);
 			steam_running = find_steam();
-			if (steam_running && (visible || hid >= 0)) {
+			if (steam_running && (surface || hid >= 0)) {
 				/* Steam has its own keyboard and wants the controller. */
 				hide();
 				if (hid >= 0 && grabbed)
@@ -1596,6 +1832,11 @@ int main(int argc, char **argv)
 			if (!visible)
 				fprintf(stderr, "deckboard: Steam is running, use its own keyboard\n");
 		}
+		if (field_gone && now >= field_gone) {
+			field_gone = 0;
+			if (from_field)
+				hide();
+		}
 		if (visible && grabbed && now >= grab_time + 1000) {
 			deck_grab(hid);
 			grab_time = now;
@@ -1612,12 +1853,15 @@ int main(int argc, char **argv)
 			nav_due = now + NAV_REPEAT;
 		}
 
+		while (bus && sd_bus_process(bus, NULL) > 0)
+			;
 		render();
 		while (wl_display_prepare_read(display) != 0)
 			wl_display_dispatch_pending(display);
 		wl_display_flush(display);
 
 		int timeout = until(steam_check, -1, now);
+		timeout = until(field_gone, timeout, now_ms());
 		if (visible) {
 			for (int i = 0; i < NSLOTS; i++)
 				timeout = until(slots[i].due, timeout, now);
@@ -1630,8 +1874,14 @@ int main(int argc, char **argv)
 			timeout = timeout < 50 ? timeout : 50;
 		}
 		struct pollfd p[] = {{wl_display_get_fd(display), POLLIN, 0}, {sfd, POLLIN, 0},
-				     {visible ? hid : -1, POLLIN, 0}, {visible && !test_mode ? typer : -1, POLLIN, 0}};
-		if (poll(p, 4, timeout) < 0 && errno != EINTR)
+				     {visible ? hid : -1, POLLIN, 0}, {visible && !test_mode ? typer : -1, POLLIN, 0},
+				     {bus ? sd_bus_get_fd(bus) : -1, bus ? sd_bus_get_events(bus) : 0, 0}};
+		if (bus && sd_bus_get_events(bus) < 0) { /* connection lost */
+			sd_bus_unref(bus);
+			bus = NULL;
+			p[4].fd = -1;
+		}
+		if (poll(p, 5, timeout) < 0 && errno != EINTR)
 			break;
 		if (p[0].revents & POLLIN)
 			wl_display_read_events(display);
@@ -1642,9 +1892,10 @@ int main(int argc, char **argv)
 		if (p[1].revents) {
 			struct signalfd_siginfo si;
 			while (read(sfd, &si, sizeof si) == sizeof si) {
-				if (si.ssi_signo != SIGUSR1)
+				if (si.ssi_signo != SIGUSR1) {
 					running = false;
-				else if (visible)
+					deselected = by_kwin && (pid_t)si.ssi_pid == kwin;
+				} else if (visible)
 					hide();
 				else
 					show();
@@ -1663,5 +1914,16 @@ int main(int argc, char **argv)
 	if (hid >= 0 && grabbed)
 		deck_release(hid);
 	wl_display_flush(display);
+	if (deselected && fork() == 0) {
+		/* Another virtual keyboard (or none) was picked in System Settings.
+		 * STEAM + X should go on working, so carry on outside of KWin. */
+		setsid();
+		int null = open("/dev/null", O_RDWR);
+		dup2(null, 0);
+		dup2(null, 1);
+		close(lock);
+		execv(argv[0], (char *[]){argv[0], "daemon", NULL});
+		_exit(1);
+	}
 	return 0;
 }

@@ -1,0 +1,150 @@
+"""Deckboard as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
+Run as: dbus-run-session -- python3 tests/kde.py
+Needs kwin_wayland 6, systemsettings, qml6, kwriteconfig6, busctl, python3-jeepney, python3-pil, sway and grim."""
+import os, signal, struct, subprocess, sys, tempfile, time
+from jeepney import DBusAddress, new_method_call
+from jeepney.io.blocking import open_dbus_connection
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DIST = sys.argv[1]
+SHOTS = os.path.join(ROOT, "build/shots"); os.makedirs(SHOTS, exist_ok=True)
+T = tempfile.mkdtemp(prefix="deckboard-kde-"); os.chmod(T, 0o700)
+P = lambda n: os.path.join(T, n)
+env = dict(os.environ, HOME=T, XDG_RUNTIME_DIR=T, XDG_CONFIG_HOME=P(".config"), XDG_CACHE_HOME=P(".cache"),
+           XDG_CURRENT_DESKTOP="KDE", XDG_SESSION_TYPE="wayland", KDE_FULL_SESSION="true", KDE_SESSION_VERSION="6",
+           XDG_MENU_PREFIX="plasma-", LIBGL_ALWAYS_SOFTWARE="1", KWIN_WAYLAND_NO_PERMISSION_CHECKS="1",
+           LANG="C.UTF-8", LC_ALL="C.UTF-8", QT_QUICK_BACKEND="software",
+           DECKBOARD_TEST_HID=P("hid"), DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"),
+           DECKBOARD_TEST_STEAM=P("steam"))
+for v in ("WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORM"): env.pop(v, None)
+fails = 0
+def check(name, got, want=True):
+    global fails
+    fails += got != want
+    print(("ok   " if got == want else "FAIL ") + name + ("" if got == want else f"  (got {got!r}, want {want!r})"), flush=True)
+def until(f, t=5):
+    end = time.time() + t
+    while time.time() < end:
+        if f(): return True
+        time.sleep(.05)
+    return False
+
+os.mkfifo(P("hid")); hid = os.open(P("hid"), os.O_RDWR)
+open(P("keys"), "w").close(); open(P("reports"), "w").close()
+bus = open_dbus_connection()
+KW = DBusAddress("/VirtualKeyboard", "org.kde.KWin", "org.freedesktop.DBus.Properties")
+def prop(n):
+    return bus.send_and_get_reply(new_method_call(KW, "Get", "ss", ("org.kde.kwin.VirtualKeyboard", n))).body[0][1]
+def shot(name):
+    f = os.path.join(SHOTS, name + ".png")
+    subprocess.run(["grim", f], env=dict(env, WAYLAND_DISPLAY=outer), check=True)
+    return Image.open(f).convert("RGB")
+def drawn():  # the keyboard's own border colour along its bottom edge
+    im = shot("kde-now"); return im.getpixel((300, im.height - 1)) == (0x23, 0x26, 0x2e)
+def pid():
+    try: p = int(open(P("deckboard.pid")).read()); os.kill(p, 0); return p
+    except (OSError, ValueError): return 0
+def parent(p): return int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
+BITS = dict(B=5, X=6, A=7, STEAM=13, MENU=14)
+held = set()
+def pad(down=(), up=()):
+    held.update(down); held.difference_update(up)
+    os.write(hid, (bytes([1, 0, 9, 60]) + struct.pack("<IQ", 0, sum(1 << BITS[b] for b in held))).ljust(64, b"\0")); time.sleep(.1)
+def tap(b): pad([b]); pad((), [b])
+def chord(): pad(["STEAM"]); pad(["X"]); pad((), ["X"]); pad((), ["STEAM"]); time.sleep(.3)
+pos = 0
+def keys():
+    global pos
+    raw = open(P("keys"), "rb").read()[pos:]; pos += len(raw)
+    return [c for i in range(0, len(raw), 24) for _, _, t, c, v in [struct.unpack("<qqHHi", raw[i:i + 24])] if t == 1 and v]
+def grabbed(): return open(P("reports")).read().split()[-1:] != ["8e00"] and os.path.getsize(P("reports")) > 0
+
+# KWin runs as a window of a headless sway, whose screen we can photograph.
+open(P("sway.conf"), "w").write("output HEADLESS-1 mode 1280x800\ndefault_border none\n")
+sway = subprocess.Popen(["sway", "-c", P("sway.conf")], env=dict(env, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1"),
+                        stdout=subprocess.DEVNULL, stderr=open(P("sway.log"), "w"))
+socks = lambda: [f for f in os.listdir(T) if f.startswith("wayland-") and not f.endswith(".lock")]
+assert until(socks, 10), open(P("sway.log")).read()
+outer = socks()[0]
+kwin = subprocess.Popen([os.environ.get("KWIN", "kwin_wayland"), "--wayland-display", P(outer), "--width", "1280", "--height", "800",
+                         "--no-lockscreen", "--socket", "wl-k"], env=env, stdout=subprocess.DEVNULL, stderr=open(P("kwin.log"), "w"))
+assert until(lambda: os.path.exists(P("wl-k")), 15), open(P("kwin.log")).read()
+env.update(WAYLAND_DISPLAY="wl-k", QT_QPA_PLATFORM="wayland")
+try:
+    if len(sys.argv) > 2: # upgrade from an older version
+        subprocess.run([sys.argv[2] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid) and pid()
+        check("older version runs first", bool(old))
+    print(subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
+    listing = P(".local/share/applications/deckboard-virtual-keyboard.desktop")
+    check("started normally, outside KWin", until(pid) and parent(pid()) != kwin.pid)
+    fi = subprocess.Popen([os.path.join(ROOT, "build/test-fakeinput")], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def ev(*lines):
+        for l in lines: fi.stdin.write(l + "\n"); fi.stdin.flush(); assert fi.stdout.readline() == "ok\n"; time.sleep(.05)
+
+    kcm = subprocess.Popen(["systemsettings", "kcm_virtualkeyboard"], env=env, stderr=open(P("kcm.log"), "w"))
+    time.sleep(6); shot("kde-settings"); kcm.terminate(); kcm.wait()
+
+    first = pid()
+    def select(path):
+        subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", path], env=env, check=True)
+    select(listing)
+    check("selecting it hands over to KWin", until(lambda: pid() not in (0, first) and parent(pid()) == kwin.pid))
+    time.sleep(.5)
+    open(P("a.qml"), "w").write("""import QtQuick; import QtQuick.Window
+Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeightChanged: console.warn("HEIGHT " + height)
+ component F: Rectangle { property alias t: i; width: 600; height: 60; x: 100; color: "white"
+  TextInput { id: i; anchors.fill: parent; font.pixelSize: 30; activeFocusOnTab: true
+   onTextChanged: console.warn("TEXT " + parent.y + " " + text) } }
+ F { y: 100 } F { y: 700 } }""")
+    app = subprocess.Popen(["qml6", P("a.qml")], env=env, stderr=open(P("app.log"), "w")); time.sleep(2.5)
+    def touch(x, y): ev(f"td {x} {y}", "tu"); time.sleep(.6)
+    check("nothing shown yet", (drawn(), prop("visible")), (False, False))
+    ev("m 300 130", "c"); time.sleep(.6)
+    check("a mouse click in a field does not open it", (drawn(), grabbed()), (False, False))
+    touch(1000, 400); touch(300, 130); shot("kde-tapped")
+    check("tapping a field opens it", (drawn(), prop("visible")), (True, True))
+    check("and it takes the trackpads", grabbed())
+    check("the window makes room for it", int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0]) <= 800 - 239)
+    tap("A"); check("buttons type", keys(), [34])
+    touch(130, 800 - 239 + 73); check("a finger on a key types", keys(), [16])
+    check("and leaves the field active", (drawn(), prop("active")), (True, True))
+    ev("k 34"); time.sleep(.3); check("typing keeps it open", drawn())
+    check("text reaches the field", "g" in open(P("app.log")).read().split("TEXT")[-1])
+    ev("k 15"); time.sleep(.6); check("Tab to the next field keeps it open", drawn())
+    tap("B"); time.sleep(.3)
+    check("B closes it and frees the trackpads", (drawn(), prop("visible"), grabbed()), (False, False, False))
+    touch(300, 130); check("tapping the same field reopens it", (drawn(), grabbed()), (True, True))
+    chord(); check("STEAM+X closes it", (drawn(), grabbed()), (False, False))
+    chord(); check("STEAM+X opens it", (drawn(), grabbed()), (True, True))
+    chord(); check("and closes it", drawn(), False)
+    touch(300, 130); check("tap works after that", drawn())
+    top = lambda: shot("kde-top").getpixel((300, 0)) == (0x23, 0x26, 0x2e)
+    tap("MENU"); time.sleep(.3); check("the menu button moves it to the top", (top(), drawn()), (True, False))
+    tap("B"); check("B closes it there", top(), False)
+    touch(300, 330); touch(1000, 400); touch(300, 130) # any tap
+    ev("m 300 700"); touch(300, 130); check("a tap opens it at the top now", top())
+    tap("MENU"); time.sleep(.3); check("and back to the bottom", (top(), drawn()), (False, True))
+    open(P("steam"), "w").close(); time.sleep(.6); check("Steam starts: it goes away", (drawn(), grabbed()), (False, False))
+    touch(300, 130); check("Steam running: a tap does not open it", drawn(), False)
+    os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", drawn())
+    app.terminate(); app.wait(); time.sleep(.6); pad(); check("closing the app closes it", (drawn(), grabbed()), (False, False))
+    chord(); check("STEAM+X works with no text field", (drawn(), grabbed()), (True, True)); chord()
+
+    p = pid(); r = subprocess.run([P(".local/share/deckboard/current/setup.sh"), "use", open(DIST + "/VERSION").read().strip()], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    check("switching versions restarts it inside KWin", until(lambda: pid() not in (0, p) and parent(pid()) == kwin.pid)); time.sleep(.5)
+    p = pid(); select("")
+    check("deselecting it keeps STEAM+X alive", until(lambda: pid() not in (0, p) and parent(pid()) != kwin.pid)); time.sleep(.5)
+    chord(); check("STEAM+X still opens it", drawn()); chord()
+    setup = P(".local/share/deckboard/current/setup.sh")
+    run = lambda *a: subprocess.run([setup, *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+    print(run("list")); select(listing); time.sleep(1); run("disable")
+    check("disable stops it and takes it off the list", (until(lambda: not pid()), os.path.exists(listing)), (True, False))
+    run("enable"); check("enable brings both back", (until(pid), os.path.exists(listing)), (True, True))
+    p = pid(); kwin.terminate(); kwin.wait(10); check("ends with the desktop session", until(lambda: not pid()))
+finally:
+    for p in (kwin, sway):
+        if p.poll() is None: p.kill()
+    for f in ("kwin.log", ".local/share/deckboard/log", "app.log"):
+        if fails and os.path.exists(P(f)): print("==", f); print(open(P(f)).read()[-1800:])
+print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
