@@ -63,7 +63,7 @@ check() {
 	[ "${XDG_SESSION_TYPE:-}" = wayland ] || { echo "PROBLEM: this is not a Wayland session (you have '${XDG_SESSION_TYPE:-none}'); SteamOS 3.8 or newer uses it by default"; ok=0; }
 	if [ -n "${WAYLAND_DISPLAY:-}" ]; then
 		sleep 1
-		pgrep -u "$(id -u)" -x deckboard >/dev/null || { echo "PROBLEM: Deckboard is not running. Last messages:"; tail -n 5 "$base/log" 2>/dev/null || true; ok=0; }
+		pgrep -r D,R,S -u "$(id -u)" -x deckboard >/dev/null || { echo "PROBLEM: Deckboard is not running. Last messages:"; tail -n 5 "$base/log" 2>/dev/null || true; ok=0; }
 	fi
 	pgrep -x steam >/dev/null && echo "Note: Steam is running, so Deckboard stays out of the way until you exit it."
 	[ $ok = 1 ] && echo "All checks passed."
