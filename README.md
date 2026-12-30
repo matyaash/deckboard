@@ -24,7 +24,10 @@ Deckboard is listed under **System Settings > Keyboard > Virtual Keyboard**. Pic
 - STEAM + X still opens it anywhere, also without a text field.
 
 If you pick another keyboard or "None", STEAM + X keeps working. While Steam runs, Deckboard stays
-away in this mode too. When moved to the top of the screen, windows do not make room for it.
+away in this mode too.
+
+A keyboard opened by a text field stays in that mode when you move it: at the top it lies over the
+window, and back at the bottom windows make room again. One opened with STEAM + X is always an overlay.
 
 ## Controls
 

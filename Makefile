@@ -4,7 +4,7 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -DVERSION='"$(VERSION)"' -Ibuild $(shell pkg-config --cflags $(PKGS))
 LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
 PROTO := wlr-layer-shell-unstable-v1 fractional-scale-v1 viewporter xdg-shell input-method-unstable-v1 \
-	xdg-output-unstable-v1
+	xdg-output-unstable-v1 cursor-shape-v1 tablet-unstable-v2
 HDR := $(PROTO:%=build/%.h)
 OBJ := build/main.o build/deck.o build/typer.o $(PROTO:%=build/%.o)
 
@@ -45,4 +45,10 @@ build/test-fakeinput: tests/fakeinput.c build/fake-input.h build/fake-input.o
 build/fake-input.h: tests/fake-input.xml | build
 	wayland-scanner client-header $< $@
 build/fake-input.c: tests/fake-input.xml | build
+	wayland-scanner private-code $< $@
+build/test-idle: tests/idle.c build/ext-idle-notify-v1.h build/ext-idle-notify-v1.o
+	$(CC) $(CFLAGS) -o $@ $< build/ext-idle-notify-v1.o $(LDLIBS)
+build/ext-idle-notify-v1.h: tests/ext-idle-notify-v1.xml | build
+	wayland-scanner client-header $< $@
+build/ext-idle-notify-v1.c: tests/ext-idle-notify-v1.xml | build
 	wayland-scanner private-code $< $@

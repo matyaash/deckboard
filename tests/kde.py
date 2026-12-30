@@ -16,7 +16,7 @@ env = dict(os.environ, HOME=T, XDG_RUNTIME_DIR=T, XDG_CONFIG_HOME=P(".config"), 
            XDG_MENU_PREFIX="plasma-", LIBGL_ALWAYS_SOFTWARE="1", KWIN_WAYLAND_NO_PERMISSION_CHECKS="1",
            LANG="C.UTF-8", LC_ALL="C.UTF-8", QT_QUICK_BACKEND="software",
            DECKBOARD_TEST_HID=P("hid"), DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"),
-           DECKBOARD_TEST_STEAM=P("steam"))
+           DECKBOARD_TEST_STEAM=P("steam"), KWIN_IM_WAYLAND_DEBUG="1")
 for v in ("WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORM"): env.pop(v, None)
 fails = 0
 def check(name, got, want=True):
@@ -46,11 +46,11 @@ def pid():
     try: p = int(open(P("deckboard.pid")).read()); os.kill(p, 0); return p
     except (OSError, ValueError): return 0
 def parent(p): return int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
-BITS = dict(B=5, X=6, A=7, STEAM=13, MENU=14)
+BITS = dict(B=5, X=6, A=7, STEAM=13, MENU=14, LTOUCH=19)
 held = set()
-def pad(down=(), up=()):
+def pad(down=(), up=(), lx=0):
     held.update(down); held.difference_update(up)
-    os.write(hid, (bytes([1, 0, 9, 60]) + struct.pack("<IQ", 0, sum(1 << BITS[b] for b in held))).ljust(64, b"\0")); time.sleep(.1)
+    os.write(hid, (bytes([1, 0, 9, 60]) + struct.pack("<IQh", 0, sum(1 << BITS[b] for b in held), int(lx * 32767))).ljust(64, b"\0")); time.sleep(.1)
 def tap(b): pad([b]); pad((), [b])
 def chord(): pad(["STEAM"]); pad(["X"]); pad((), ["X"]); pad((), ["STEAM"]); time.sleep(.3)
 pos = 0
@@ -68,7 +68,7 @@ socks = lambda: [f for f in os.listdir(T) if f.startswith("wayland-") and not f.
 assert until(socks, 10), open(P("sway.log")).read()
 outer = socks()[0]
 kwin = subprocess.Popen([os.environ.get("KWIN", "kwin_wayland"), "--wayland-display", P(outer), "--width", "1280", "--height", "800",
-                         "--no-lockscreen", "--socket", "wl-k"], env=env, stdout=subprocess.DEVNULL, stderr=open(P("kwin.log"), "w"))
+                         "--socket", "wl-k"], env=env, stdout=subprocess.DEVNULL, stderr=open(P("kwin.log"), "w"))
 assert until(lambda: os.path.exists(P("wl-k")), 15), open(P("kwin.log")).read()
 env.update(WAYLAND_DISPLAY="wl-k", QT_QPA_PLATFORM="wayland")
 try:
@@ -97,7 +97,9 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
   TextInput { id: i; anchors.fill: parent; font.pixelSize: 30; activeFocusOnTab: true
    onTextChanged: console.warn("TEXT " + parent.y + " " + text) } }
  F { y: 100 } F { y: 700 } }""")
-    app = subprocess.Popen(["qml6", P("a.qml")], env=env, stderr=open(P("app.log"), "w")); time.sleep(2.5)
+    def start():
+        a = subprocess.Popen(["qml6", P("a.qml")], env=env, stderr=open(P("app.log"), "w")); time.sleep(2.5); return a
+    app = start()
     def touch(x, y): ev(f"td {x} {y}", "tu"); time.sleep(.6)
     check("nothing shown yet", (drawn(), prop("visible")), (False, False))
     ev("m 300 130", "c"); time.sleep(.6)
@@ -112,6 +114,11 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     ev("k 34"); time.sleep(.3); check("typing keeps it open", drawn())
     check("text reaches the field", "g" in open(P("app.log")).read().split("TEXT")[-1])
     ev("k 15"); time.sleep(.6); check("Tab to the next field keeps it open", drawn())
+    ev("m 300 600"); ev("m 340 620"); hot = shot("kde-hover").getpixel((355, 618))
+    pad(["LTOUCH"]); pad(lx=.5); pad((), ["LTOUCH"]); time.sleep(.2)
+    check("a mouse lights the key, trackpads put it out", hot != shot("kde-hover").getpixel((355, 618)))
+    log = [l for l in open(P("kwin.log"), errors="replace") if "set_cursor(" in l or "set_shape(" in l]
+    check("and hide the cursor", ["nil" in l for l in log[-2:]], [False, True])
     tap("B"); time.sleep(.3)
     check("B closes it and frees the trackpads", (drawn(), prop("visible"), grabbed()), (False, False, False))
     touch(300, 130); check("tapping the same field reopens it", (drawn(), grabbed()), (True, True))
@@ -119,17 +126,38 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     chord(); check("STEAM+X opens it", (drawn(), grabbed()), (True, True))
     chord(); check("and closes it", drawn(), False)
     touch(300, 130); check("tap works after that", drawn())
+    height = lambda: int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0])
+    low = height()
     top = lambda: shot("kde-top").getpixel((300, 0)) == (0x23, 0x26, 0x2e)
     tap("MENU"); time.sleep(.3); check("the menu button moves it to the top", (top(), drawn()), (True, False))
+    full = height(); check("windows get their space back", full - low, 239)
+    tap("A"); check("it types at the top", keys(), [34])
+    tap("MENU"); time.sleep(.4); check("moved down again: windows make room again", (top(), drawn(), height()), (False, True, low))
+    tap("A"); check("and it types", keys(), [34])
+    tap("MENU"); time.sleep(.3)
     tap("B"); check("B closes it there", top(), False)
     touch(300, 330); touch(1000, 400); touch(300, 130) # any tap
-    ev("m 300 700"); touch(300, 130); check("a tap opens it at the top now", top())
-    tap("MENU"); time.sleep(.3); check("and back to the bottom", (top(), drawn()), (False, True))
+    ev("m 300 700"); touch(300, 130); check("a tap opens it at the top now", (top(), drawn(), grabbed()), (True, False, True))
+    tap("MENU"); time.sleep(.3); check("and back to the bottom", (top(), drawn(), height()), (False, True, low))
+    tap("MENU"); time.sleep(.3); touch(1000, 700); app.terminate(); app.wait(); time.sleep(.6); pad()
+    check("closing the app closes it at the top too", (top(), grabbed()), (False, False))
+    app = start(); chord(); check("overlay opens at the top", top()); tap("MENU"); time.sleep(.3)
+    check("overlay stays an overlay when moved down", (top(), drawn(), height()), (False, True, full)); chord()
+    touch(300, 130)
     open(P("steam"), "w").close(); time.sleep(.6); check("Steam starts: it goes away", (drawn(), grabbed()), (False, False))
     touch(300, 130); check("Steam running: a tap does not open it", drawn(), False)
     os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", drawn())
     app.terminate(); app.wait(); time.sleep(.6); pad(); check("closing the app closes it", (drawn(), grabbed()), (False, False))
-    chord(); check("STEAM+X works with no text field", (drawn(), grabbed()), (True, True)); chord()
+    chord(); check("STEAM+X works with no text field", (drawn(), grabbed()), (True, True))
+    idle = subprocess.Popen([os.path.join(ROOT, "build/test-idle")], env=env, stdout=open(P("idle"), "w"))
+    seen = lambda: open(P("idle")).read().split()
+    pad(["LTOUCH"])
+    for i in range(60): pad(lx=.6 * (i % 2)) # 6 s of nothing but thumb movement
+    check("moving on the trackpads keeps the Deck awake", seen(), [])
+    for i in range(35): pad() # thumb at rest
+    check("a resting thumb does not", seen(), ["idle"])
+    pad(lx=.6); time.sleep(.2); check("moving again wakes it", seen(), ["idle", "active"])
+    idle.terminate(); pad((), ["LTOUCH"]); chord()
 
     p = pid(); r = subprocess.run([P(".local/share/deckboard/current/setup.sh"), "use", open(DIST + "/VERSION").read().strip()], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     check("switching versions restarts it inside KWin", until(lambda: pid() not in (0, p) and parent(pid()) == kwin.pid)); time.sleep(.5)
@@ -146,5 +174,5 @@ finally:
     for p in (kwin, sway):
         if p.poll() is None: p.kill()
     for f in ("kwin.log", ".local/share/deckboard/log", "app.log"):
-        if fails and os.path.exists(P(f)): print("==", f); print(open(P(f)).read()[-1800:])
+        if fails and os.path.exists(P(f)): print("==", f); print("".join(l for l in open(P(f), errors="replace") if not l.startswith("["))[-1800:])
 print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))

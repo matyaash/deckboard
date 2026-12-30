@@ -191,14 +191,25 @@ def test_steam_and_failures():
     d.close()
 
 def test_mouse_and_position():
-    d = Desk(config="grips=0\nhaptics=0\n"); d.chord()
+    env["WAYLAND_DEBUG"] = "client"; d = Desk(config="grips=0\nhaptics=0\n"); del env["WAYLAND_DEBUG"]; d.chord()
     top = 800 - 239
-    ptr = subprocess.Popen([POINTER], env=d.env, stdin=subprocess.PIPE, text=True); time.sleep(.2)
+    ptr = subprocess.Popen([POINTER], env=env | {"WAYLAND_DISPLAY": d.env["WAYLAND_DISPLAY"]}, stdin=subprocess.PIPE, text=True); time.sleep(.2)
     def ev(line): ptr.stdin.write(line + "\n"); ptr.stdin.flush(); time.sleep(.08)
     def click(x, y): ev(f"m {x} {top + y}"); ev("d"); ev("u")
     click(KX["a"], ROW[2]); check("mouse click", d.keys(), "a")
     click(1010, ROW[4]); check("arrow key", d.keys(), "Right")
     click(1130, ROW[4]); check("Paste sends Ctrl+V", d.keys(), "+Ctrl v -Ctrl")
+    ev("m 640 50")
+    top_ = lambda: d.pixel(KX["a"], top + ROW[2] - 14) # a corner of the key, clear of the letter
+    plain = top_(); d.chord(); ev(f"m {KX['a']} {top + ROW[2]}"); d.chord()
+    # headless pictures never contain a cursor, so look at what was asked of the desktop
+    def cursor():
+        q = [l for l in open(P("log")) if "set_cursor(" in l or "set_shape(" in l]
+        return q and ("hidden" if ", nil," in q[-1] else "shown")
+    check("opening under a parked cursor lights no key", top_(), plain)
+    check("and hides the cursor", cursor(), "hidden")
+    ev(f"m {KX['a'] + 6} {top + ROW[2]}"); check("moving the mouse brings both back", (top_() != plain, cursor()), (True, "shown"))
+    d.left(0, 0); d.left(.5, .5); check("a trackpad puts them away again", (top_(), cursor()), (plain, "hidden")); d.left()
     ev("m 640 50")
     d.tap("L4"); check("grips can be turned off", d.keys(), "")
     d.tap("MENU"); time.sleep(.15); check("menu button moves it to the top", (d.pixel(3, 3) != "3a6ea5", d.visible()), (True, False))
@@ -248,6 +259,7 @@ elif __name__ == "__main__":
     finally:
         subprocess.run(["pkill", "-P", str(os.getpid())])
         log = open(P("log")).read() if os.path.exists(P("log")) else ""
+        log = "\n".join(l for l in log.splitlines() if not l.startswith("["))
         if log: print("log:", log[:1500])
         shutil.rmtree(T, ignore_errors=True)
     print("FAILED:" if fails else "all passed", fails or "")

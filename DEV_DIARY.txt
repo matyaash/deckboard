@@ -124,3 +124,29 @@ DISCOVERIES
 - New dependency: libsystemd (for D-Bus), which SteamOS always has.
 - Tested with real KWin and System Settings 6.4.5 from Ubuntu 25.10 in a separate
   folder. Not yet tried on the Deck in this mode: a real finger, and lock screen.
+
+
+2026-12-30  v0.2.1  Sleep, stuck cursor, and moving the keyboard
+----------------------------------------------------------------
+- 0.2.0 was confirmed to work on the real Deck, with three rough edges found in use.
+
+- The Deck went to sleep while moving only inside the keyboard. Cause: while it is
+  open we take over the trackpads, so KDE sees no input until a key is typed. Now
+  every movement or button press tells KDE that somebody is there (at most once
+  every 2 seconds). A thumb that only rests does not count.
+  Rejected: blocking sleep while the keyboard is open. A forgotten open keyboard
+  would then drain the battery.
+- The mouse cursor stayed where it was and lit up a key. The trackpads cannot move
+  it while the keyboard is open. Now it is hidden and lights up nothing until a
+  real mouse moves. Using the controller hides it again.
+  Programs cannot move the cursor themselves on Wayland, only hide it over their
+  own window.
+- Moving the keyboard up and down again covered the text field. Cause: moving
+  always switched to the overlay. Now it remembers how it was opened: "panel"
+  (by a text field, windows make room) or "overlay" (STEAM + X).
+  How: at the top, KDE's panel at the bottom stays open but empty. Closing and
+  reopening it would not work, because KDE then waits for a new finger tap.
+- At the top the keyboard still lies over the window in both modes. KDE only makes
+  room at the bottom.
+- Lesson: headless test pictures never show a cursor, so a test comparing them
+  could not fail. It now checks the requests sent to the desktop.
