@@ -14,15 +14,22 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/deckboard/config
 
 write() { mkdir -p "$(dirname "$1")"; cat >"$1"; } # write stdin to $1
 stop() { [ -x "$base/current/deckboard" ] && "$base/current/deckboard" quit 2>/dev/null || true; sleep .3; }
-vk() { busctl --user "$1" org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard enabled "${@:2}" 2>/dev/null; }
+vk() { busctl --user get-property org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard "$1" 2>/dev/null; }
+pick() { kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "$1"; }
 selected() { # is Deckboard the virtual keyboard picked in System Settings?
 	local rc=${XDG_CONFIG_HOME:-$HOME/.config}/kwinrc
 	[ -f "$listing" ] && sed -n '/^\[Wayland\]/,/^\[/p' "$rc" 2>/dev/null | grep -q '^InputMethod.*/deckboard-virtual-keyboard.desktop$'
 }
 on_kde() { case ${XDG_CURRENT_DESKTOP:-} in *KDE*) ;; *) return 1 ;; esac; }
 start() {
-	if selected && [ "$(vk get-property)" = "b true" ]; then
-		vk set-property b false; vk set-property b true # KDE runs it, so KDE restarts it
+	if selected && [ -n "$(vk available)" ]; then
+		# KDE runs it, so KDE restarts it: when it is picked again. Plasma up to 6.6 can
+		# also switch keyboards off ("enabled"), then there is nothing to restart.
+		if [ "$(vk enabled)" != "b false" ]; then
+			pick ""
+			for _ in {1..30}; do [ "$(vk available)" = "b false" ] && break; sleep .1; done
+			pick "$listing"
+		fi
 	elif [ -n "${WAYLAND_DISPLAY:-}" ] && ! on_kde; then
 		setsid -f "$base/current/deckboard" daemon </dev/null >>"$base/log" 2>&1
 	fi
@@ -75,7 +82,7 @@ cleanup() {
 }
 uninstall() {
 	if selected; then # or KDE would go on looking for it
-		kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "" ||
+		pick "" ||
 			echo "Please pick another virtual keyboard or None in System Settings yourself."
 	fi
 	stop

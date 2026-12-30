@@ -1,16 +1,20 @@
 """Deckboard as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
 Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages]
+  --switch=deck,plasma,maliit,none  change the keyboard at random for a minute and look for freezes
+  --switch=plasma --quit            ask one keyboard to end while KWin is frozen (PLASMA_KEYBOARD: which build)
 Needs kwin_wayland 6, systemsettings, qml6, kwriteconfig6, busctl, python3-jeepney, python3-pil, sway and grim."""
-import os, signal, struct, subprocess, sys, tempfile, time
+import threading, os, signal, struct, subprocess, sys, tempfile, time
 from jeepney import DBusAddress, new_method_call
 from jeepney.io.blocking import open_dbus_connection
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGUAGES = "--languages" in sys.argv
+SWITCH = next((a[9:].split(",") for a in sys.argv if a.startswith("--switch=")), None) # e.g. deck,plasma
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 DIST = args[0]
-SHOTS = os.path.join(ROOT, f"build/shots/kde-{os.getpid()}"); os.makedirs(SHOTS) # own folder: runs may overlap
+os.makedirs(os.path.join(ROOT, "build/shots"), exist_ok=True)
+SHOTS = tempfile.mkdtemp(prefix="kde-", dir=os.path.join(ROOT, "build/shots")) # own folder: runs may overlap
 T = tempfile.mkdtemp(prefix="deckboard-kde-"); os.chmod(T, 0o700)
 P = lambda n: os.path.join(T, n)
 env = dict(os.environ, HOME=T, XDG_RUNTIME_DIR=T, XDG_CONFIG_HOME=P(".config"), XDG_CACHE_HOME=P(".cache"),
@@ -37,7 +41,7 @@ open(P("keys"), "w").close(); open(P("reports"), "w").close()
 bus = open_dbus_connection()
 KW = DBusAddress("/VirtualKeyboard", "org.kde.KWin", "org.freedesktop.DBus.Properties")
 def prop(n):
-    return bus.send_and_get_reply(new_method_call(KW, "Get", "ss", ("org.kde.kwin.VirtualKeyboard", n))).body[0][1]
+    return bus.send_and_get_reply(new_method_call(KW, "Get", "ss", ("org.kde.kwin.VirtualKeyboard", n)), timeout=70).body[0][1]
 def shot(name):
     f = os.path.join(SHOTS, name + ".png")
     subprocess.run(["grim", f], env=dict(env, WAYLAND_DISPLAY=outer), check=True)
@@ -119,6 +123,75 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         a = subprocess.Popen(["qml6", P("a.qml")], env=env, stderr=open(P("app.log"), "w")); time.sleep(2.5); return a
     app = start()
     def touch(x, y): ev(f"td {x} {y}", "tu"); time.sleep(.6)
+    frozen = [0] # 1 while a test holds KWin still on purpose
+    def watchdog(): # shows what everybody is doing when KWin stops answering
+        b = open_dbus_connection(); told = 0
+        while kwin.poll() is None:
+            t = time.time(); done = []
+            def look():
+                time.sleep(3)
+                if done or frozen[0] or told: return
+                kids = [str(kwin.pid)] + subprocess.run(["ps", "--ppid", str(kwin.pid), "-o", "pid="], capture_output=True, text=True).stdout.split()
+                for k in kids: print("FROZEN", subprocess.run(["ps", "-p", k, "-o", "pid=,stat=,wchan:28=,args="], capture_output=True, text=True).stdout.strip()[:120], "\n" + subprocess.run(["gdb", "-p", k, "-batch", "-ex", "thread apply all bt 40"], capture_output=True, text=True).stdout[-14000:], flush=True)
+            threading.Thread(target=look, daemon=True).start()
+            try: b.send_and_get_reply(new_method_call(KW, "Get", "ss", ("org.kde.kwin.VirtualKeyboard", "available")), timeout=100)
+            except Exception as e: print("watchdog", e); return
+            done.append(1); t = time.time() - t
+            if t > 3 and not frozen[0]: told = 1; print(f"KWIN DID NOT ANSWER for {t:.1f} s", flush=True)
+            time.sleep(.3)
+    if SWITCH: threading.Thread(target=watchdog, daemon=True).start()
+    def opengl(name, cmd): # KWin itself draws in software here, the keyboards should not
+        open(P(name + ".desktop"), "w").write(f"[Desktop Entry]\nType=Application\nName={name}\nExec=/usr/bin/env -u QT_QUICK_BACKEND {cmd}\nX-KDE-Wayland-VirtualKeyboard=true\n")
+        return P(name + ".desktop")
+    plasma, maliit = opengl("plasma", os.environ.get("PLASMA_KEYBOARD", "plasma-keyboard")), opengl("maliit", "maliit-keyboard")
+    if "--quit" in sys.argv: # must end while KWin does not answer: KWin waits for it, frozen, up to 30 s
+        import random
+        which = SWITCH[0]; path = dict(deck=listing, plasma=plasma, maliit=maliit)[which]
+        def kid():
+            for l in subprocess.run(["ps", "--ppid", str(kwin.pid), "-o", "pid=,stat="], capture_output=True, text=True).stdout.splitlines():
+                if "Z" not in l: return int(l.split()[0])
+        touch(1000, 400); end = time.time() + 60; n = shown = 0; stuck = []
+        while time.time() < end:
+            select(""); until(lambda: not kid()); select(path); k = None; t0 = time.time()
+            while not k and time.time() < t0 + 3: k = kid(); time.sleep(.002)
+            if not k: continue
+            at = random.choice((random.uniform(0, 1.2), 1.5, 1.5, 1.5)); time.sleep(at); vis = False
+            if at == 1.5: ev(f"td 300 {random.choice((130, 330))}", "tu"); time.sleep(random.uniform(0, 1)); vis = prop("visible")
+            frozen[0] = 1; os.kill(kwin.pid, signal.SIGSTOP); shown += bool(vis)
+            time.sleep(random.choice((0, .03, .15, .4))) # KWin is busy with the new settings before it says so
+            try: os.kill(k, signal.SIGTERM)
+            except OSError: pass
+            state = lambda: open(f"/proc/{k}/stat").read().rsplit(")", 1)[1].split()[0]
+            def gone():
+                try: return state() == "Z"
+                except OSError: return True
+            ok = until(gone, 4); n += 1
+            if not ok:
+                stuck.append((round(at, 2), "visible" if vis else "hidden"))
+                if len(stuck) < 4: print("STUCK", stuck[-1], subprocess.run(["gdb", "-p", str(k), "-batch", "-ex", "thread apply all bt 30"], capture_output=True, text=True).stdout[-9000:])
+                os.kill(k, signal.SIGKILL)
+            os.kill(kwin.pid, signal.SIGCONT); frozen[0] = 0
+        print(which, "tries", n, "visible", shown, "stuck", len(stuck), stuck); check("always ends at once", len(stuck), 0); sys.exit(bool(fails))
+    if SWITCH: # change the keyboard again and again; KWin freezes while it waits for one to end
+        import random
+        files = dict(deck=listing, plasma=plasma, maliit=maliit, none="")
+        touch(1000, 400); end = time.time() + 55; n = shown = 0; stalls = []; cur = ""
+        while time.time() < end:
+            new = random.choice([x for x in SWITCH if x != cur]); old, cur = cur, new; done = []
+            def watch():
+                time.sleep(1.5)
+                if done: return
+                for l in subprocess.run(["ps", "--ppid", str(kwin.pid), "-o", "pid=,stat=,wchan:28=,args="], capture_output=True, text=True).stdout.splitlines():
+                    print("WAITING FOR", l)
+                    if len(stalls) < 2: print(subprocess.run(["gdb", "-p", l.split()[0], "-batch", "-ex", "thread apply all bt 22"], capture_output=True, text=True).stdout[-7000:])
+            threading.Thread(target=watch, daemon=True).start()
+            select(files[new]); t = time.time(); prop("available"); t = time.time() - t; done.append(1); n += 1
+            if t > 1.5: stalls.append((old, new, round(t, 1))); print("STALL", stalls[-1], flush=True)
+            time.sleep(random.choice((0, .05, .1, .2, .4, .8, 1.2)) * random.uniform(.7, 1.3))
+            if random.random() < .6:
+                ev(f"td 300 {random.choice((130, 330))}", "tu"); time.sleep(random.choice((0, .05, .15, .4, .8))); shown += prop("visible")
+        print(SWITCH, "switches", n, "keyboard visible", shown, "stalls", stalls)
+        check("switching keyboards does not freeze KDE", stalls, []); sys.exit(bool(fails))
     if LANGUAGES:
         KB = DBusAddress("/Layouts", "org.kde.keyboard", "org.kde.KeyboardLayouts")
         active = lambda: bus.send_and_get_reply(new_method_call(KB, "getLayout")).body[0]

@@ -284,3 +284,30 @@ STILL OPEN
   Found by tests/setup.py, which tries it all in a pretend home folder.
 - The trackpads that stopped for about 5 seconds (open in v0.4.1): according to the
   user this was the freeze fixed in 0.4.1. Closed, unless it comes back.
+
+
+2026-12-30  v0.4.3  The 30 second freeze when changing keyboards
+----------------------------------------------------------------
+- Reported from the real Deck: going back and forth between Plasma Keyboard and
+  Deckboard in System Settings, KDE sooner or later stops for about 30 seconds.
+
+DISCOVERIES
+- It is a bug in KDE. KWin freezes while it waits for the old keyboard to end, up to 30
+  seconds. Plasma Keyboard 6.8 tidies up before it ends, and for that it waits for
+  KWin. Reproduced: 32 seconds from Plasma Keyboard to Deckboard, and to None with
+  Deckboard not involved. Never when leaving Deckboard. Plasma Keyboard 6.7 ends at
+  once and does not do it. Text for a bug report: docs/kde-bug-plasma-keyboard.txt
+- It only shows when the keyboard draws with OpenGL, so the first tests missed it.
+- The settings page freezes too because it asks KWin things and waits for the answer.
+- Not known: which Plasma Keyboard version is on the Deck where it was seen.
+- Deckboard had a risk of its own: if the Deck's controller did not answer, it did not
+  end when told to. Shown with a test, not seen on a real Deck.
+- Plasma 6.7 dropped the "enabled" switch that setup.sh used to restart Deckboard.
+
+DECISIONS
+- Deckboard ends within a second of being told to, whatever it is doing. A copy of it
+  hands the controller back, so that nobody has to wait for that.
+- setup.sh restarts Deckboard by unpicking and picking it again. Works on all versions.
+- KDE's bug is not worked around: Deckboard would have to interfere with another
+  program. The freeze can still happen when leaving Plasma Keyboard.
+- tests/kde.py --switch and --quit look for such freezes in any keyboard.

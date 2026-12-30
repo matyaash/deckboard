@@ -204,6 +204,29 @@ def test_steam_and_failures():
     check("second copy refuses", "already running" in r.stderr, True)
     d.close()
 
+def test_stuck_controller():
+    """KDE is frozen while it waits for us to end, so a controller that does not answer must not matter."""
+    d = Desk(); d.chord(); check("open before the controller hangs", d.visible(), True)
+    os.unlink(P("reports")); os.mkfifo(P("reports")) # nobody reads: the next command never returns
+    time.sleep(1.5)
+    d.proc.send_signal(signal.SIGTERM); t = time.time()
+    try: code = d.proc.wait(5)
+    except subprocess.TimeoutExpired: code = "still there"; d.proc.kill()
+    check("ends all the same", (code, time.time() - t < 1.5), (0, True))
+    r = os.open(P("reports"), os.O_RDONLY | os.O_NONBLOCK); os.close(r)
+    d.sway.terminate(); d.sway.wait(5); os.close(d.hid); os.unlink(P("reports"))
+
+    d = Desk(); d.chord()
+    os.unlink(P("reports")); os.mkfifo(P("reports")); t = time.time()
+    d.proc.send_signal(signal.SIGTERM)
+    try: code = d.proc.wait(5)
+    except subprocess.TimeoutExpired: code = "still there"; d.proc.kill()
+    check("ends before the controller is back to normal", (code, time.time() - t < .6), (0, True))
+    r = os.open(P("reports"), os.O_RDONLY); got = b""; end = time.time() + 2
+    while b"8e00" not in got and time.time() < end: got += os.read(r, 4096)
+    check("which still happens", got.split()[-1:], [b"8e00"]); os.close(r)
+    d.sway.terminate(); d.sway.wait(5); os.close(d.hid); os.unlink(P("reports"))
+
 def test_mouse_and_position():
     env["WAYLAND_DEBUG"] = "client"; d = Desk(config="grips=0\nhaptics=0\n"); del env["WAYLAND_DEBUG"]; d.chord()
     top = 800 - 239

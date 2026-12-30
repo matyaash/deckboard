@@ -2,7 +2,7 @@ VERSION := $(shell cat VERSION)
 PKGS := wayland-client cairo pangocairo fontconfig xkbcommon libsystemd glib-2.0
 CFLAGS ?= -O2 -g
 CFLAGS += -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -DVERSION='"$(VERSION)"' -Ibuild $(shell pkg-config --cflags $(PKGS))
-LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm
+LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm -pthread
 PROTO := wlr-layer-shell-unstable-v1 fractional-scale-v1 viewporter xdg-shell input-method-unstable-v1 \
 	xdg-output-unstable-v1 cursor-shape-v1 tablet-unstable-v2
 HDR := $(PROTO:%=build/%.h)

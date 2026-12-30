@@ -15,6 +15,7 @@
 #include <math.h>
 #include <pango/pangocairo.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,7 @@ enum { PANEL_MAX_W = 1280, CAP_H = 44, ROW_H = 47, ROWS = 5, PANEL_H = ROWS * RO
 #define FONT "Motiva Sans, Noto Sans, sans-serif"
 
 /* ---------- timing (ms) ---------- */
-enum { LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NAV_REPEAT = 120, FLASH = 300,
+enum { QUIT_TIME = 1000, LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NAV_REPEAT = 120, FLASH = 300,
        FIELD_CHANGE = 150, ACTIVITY = 2000, SAME_PRESS = 600 };
 
 /* ---------- config ---------- */
@@ -2044,6 +2045,35 @@ static int until(int64_t due, int timeout, int64_t now)
 	return timeout < 0 || left < timeout ? (int)left : timeout;
 }
 
+/* While KWin waits for us to end it is frozen, for up to 30 seconds. So nothing that
+ * keeps the main loop busy may delay that: ask it to finish, but end anyway. */
+static int quit_pipe[2] = {-1, -1};
+static void *quit_thread(void *arg)
+{
+	sigset_t sigs;
+	int sig;
+	sigemptyset(&sigs);
+	sigaddset(&sigs, SIGTERM);
+	sigaddset(&sigs, SIGINT);
+	sigwait(&sigs, &sig);
+	if (write(quit_pipe[1], "", 1) == 1)
+		usleep(QUIT_TIME * 1000);
+	_exit(0);
+	return arg;
+}
+
+/* The controller may take seconds to answer. Let a copy of us wait for it. */
+static void release_and_go(void)
+{
+	if (fork() == 0) {
+		for (int fd = 0; fd < 256; fd++)
+			if (fd != hid)
+				close(fd);
+		deck_release(hid);
+		_exit(0);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	const char *cmd = argc > 1 ? argv[1] : "toggle";
@@ -2129,9 +2159,16 @@ int main(int argc, char **argv)
 		im_start();
 	/* Only now: while starting we wait for KWin's answers. If it stops us meanwhile it
 	 * waits for us too, for 30 seconds, unless the signal simply ends us. */
-	sigaddset(&sigs, SIGTERM);
-	sigaddset(&sigs, SIGINT);
-	sigprocmask(SIG_BLOCK, &sigs, NULL);
+	sigset_t ends;
+	sigemptyset(&ends);
+	sigaddset(&ends, SIGTERM);
+	sigaddset(&ends, SIGINT);
+	pthread_t quitter;
+	if (pipe2(quit_pipe, O_CLOEXEC | O_NONBLOCK) == 0) {
+		sigprocmask(SIG_BLOCK, &ends, NULL);
+		if (pthread_create(&quitter, NULL, quit_thread, NULL) != 0)
+			sigprocmask(SIG_UNBLOCK, &ends, NULL); /* then the signal ends us at once */
+	}
 	int sfd = signalfd(-1, &sigs, SFD_CLOEXEC | SFD_NONBLOCK);
 
 	int64_t steam_check = 0, hid_check = 0, pads_next = 0;
@@ -2230,20 +2267,21 @@ int main(int argc, char **argv)
 		bool look = visible || releasing || now >= pads_next;
 		if (!look)
 			timeout = until(pads_next, timeout, now);
-		struct pollfd p[5 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {sfd, POLLIN, 0},
+		struct pollfd p[6 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {sfd, POLLIN, 0},
 				     {visible ? hid : -1, POLLIN, 0}, {visible && !test_mode ? typer : -1, POLLIN, 0},
-				     {bus ? sd_bus_get_fd(bus) : -1, bus ? sd_bus_get_events(bus) : 0, 0}};
+				     {bus ? sd_bus_get_fd(bus) : -1, bus ? sd_bus_get_events(bus) : 0, 0},
+				     {quit_pipe[0], POLLIN, 0}};
 		if (bus && sd_bus_get_events(bus) < 0) { /* connection lost */
 			sd_bus_unref(bus);
 			bus = NULL;
 			p[4].fd = -1;
 		}
 		if (look)
-			pads_poll(p + 5);
-		if (poll(p, look ? 5 + PAD_FDS : 5, timeout) < 0 && errno != EINTR)
+			pads_poll(p + 6);
+		if (poll(p, look ? 6 + PAD_FDS : 6, timeout) < 0 && errno != EINTR)
 			break;
 		bool pad_news = false;
-		for (int i = 5; look && i < 5 + PAD_FDS; i++)
+		for (int i = 6; look && i < 6 + PAD_FDS; i++)
 			pad_news |= p[i].revents != 0;
 		if (p[0].revents & POLLIN)
 			wl_display_read_events(display);
@@ -2251,12 +2289,12 @@ int main(int argc, char **argv)
 			wl_display_cancel_read(display);
 		if (wl_display_dispatch_pending(display) < 0 || p[0].revents & (POLLHUP | POLLERR))
 			break;
+		if (p[5].revents)
+			break;
 		if (p[1].revents) {
 			struct signalfd_siginfo si;
 			while (read(sfd, &si, sizeof si) == sizeof si) {
-				if (si.ssi_signo != SIGUSR1)
-					running = false;
-				else if (visible)
+				if (visible)
 					hide();
 				else
 					show();
@@ -2276,8 +2314,8 @@ int main(int argc, char **argv)
 		}
 	}
 	hide();
-	if (hid >= 0 && grabbed)
-		deck_release(hid);
 	wl_display_flush(display);
+	if (hid >= 0 && grabbed)
+		release_and_go();
 	return 0;
 }

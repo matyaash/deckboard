@@ -1,0 +1,33 @@
+For https://bugs.kde.org, product "plasma-keyboard"
+
+Title: KWin freezes for 30 seconds when switching away from Plasma Keyboard
+
+SUMMARY
+Switching from Plasma Keyboard to another virtual keyboard, or to None, sometimes
+freezes the whole session for 30 seconds.
+
+STEPS TO REPRODUCE
+1. Open System Settings > Keyboard > Virtual Keyboard.
+2. Pick Plasma Keyboard, Apply. Pick another one or None, Apply.
+3. Repeat.
+
+OBSERVED RESULT
+Sooner or later KWin does not respond for 30 seconds. System Settings hangs too, as it
+waits for KWin's answer over D-Bus.
+
+EXPECTED RESULT
+The keyboard changes at once.
+
+ANALYSIS
+Seen with plasma-keyboard 6.8.0 (built from source) on KWin 6.7.5, Qt Wayland, OpenGL.
+- KWin::InputMethod::stopInputMethod() sends SIGTERM, then blocks its main thread in
+  QProcess::waitForFinished() (30 s by default).
+- Since 6.8 plasma-keyboard handles SIGTERM with KSignalHandler and QCoreApplication::
+  quit(). Quitting closes the windows, and the main thread waits for QSGRenderThread.
+- QSGRenderThread is in eglSwapBuffers(), in wl_display_dispatch_queue(), waiting for
+  KWin, which is blocked. Neither can go on until KWin kills the keyboard.
+With 6.7.5, where SIGTERM ends the process directly, the same test did not freeze on
+ordinary switching.
+
+Possible fixes: do not block KWin's main thread while a keyboard ends, wait much
+shorter, or close the keyboard's connection before waiting.
