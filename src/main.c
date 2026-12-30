@@ -1,6 +1,7 @@
 /* Deckboard: a standalone on-screen keyboard for the Steam Deck's desktop,
  * for use while Steam is not running. */
 #define _GNU_SOURCE
+#include "accents.h"
 #include "deck.h"
 #include "typer.h"
 #include <cairo.h>
@@ -74,15 +75,16 @@ static struct key keys[] = {
 	C(KEY_I), C(KEY_O), C(KEY_P), C(KEY_LEFTBRACE), C(KEY_RIGHTBRACE), C(KEY_BACKSLASH),
 	{CAPS, 0, 9.4}, C(KEY_A), C(KEY_S), C(KEY_D), C(KEY_F), C(KEY_G), C(KEY_H), C(KEY_J),
 	C(KEY_K), C(KEY_L), C(KEY_SEMICOLON), C(KEY_APOSTROPHE), {ENTER, KEY_ENTER, 11.7},
-	{SHIFT_L, 0, 14}, C(KEY_Z), C(KEY_X), C(KEY_C), C(KEY_V), C(KEY_B), C(KEY_N), C(KEY_M),
-	C(KEY_COMMA), C(KEY_DOT), C(KEY_SLASH), {SHIFT_R, 0, 14},
+	{SHIFT_L, 0, 14}, C(KEY_102ND), C(KEY_Z), C(KEY_X), C(KEY_C), C(KEY_V), C(KEY_B), C(KEY_N), C(KEY_M),
+	C(KEY_COMMA), C(KEY_DOT), C(KEY_SLASH), C(KEY_RO), {SHIFT_R, 0, 14},
 	{EMOJI, 0, 8.2}, {GLOBE, 0, 8.2}, {SPACE, KEY_SPACE}, {ALTGR, 0, 8.2},
 	{ARROW_LEFT, KEY_LEFT, 8.2}, {ARROW_RIGHT, KEY_RIGHT, 8.2}, {PASTE, 0, 8.2},
 	{CLOSE, 0, 8.2},
 };
 enum { NKEYS = sizeof keys / sizeof *keys };
-static const int row_start[ROWS + 1] = {0, 14, 28, 41, 53, NKEYS};
+static const int row_start[ROWS + 1] = {0, 14, 28, 41, 55, NKEYS};
 static bool have_altgr;		/* the ALTGR key is only shown for layouts that use it */
+static bool have_102nd, have_ro; /* the extra keys of European and Brazilian/Japanese keyboards */
 
 /* Toggle states: bit 0 one-shot, bit 1 locked, bit 2 held by a finger. */
 static int shift, caps, altgr;
@@ -90,7 +92,9 @@ static bool shift_used;
 
 /* ---------- input sources ---------- */
 enum { S_PAD, S_LEFT, S_RIGHT, S_POINTER, S_TOUCH, NSLOTS = S_TOUCH + 10 };
-struct variant { char text[16]; bool shift, altgr; };
+enum { MAX_VAR = 12 };
+/* How a character is typed: a key of the layout, an accent key first, or as text. */
+struct variant { char text[16]; bool shift, altgr, as_text; xkb_keysym_t dead; };
 struct slot {
 	bool active;		/* finger/cursor present */
 	double x, y;		/* panel coordinates */
@@ -100,7 +104,7 @@ struct slot {
 	int64_t due;		/* long press or repeat deadline, 0 = none */
 	int nvar, sel;		/* open accent popup */
 	double ext_x, ext_y;
-	struct variant var[4];
+	struct variant var[MAX_VAR];
 	int touch_id;
 };
 static struct slot slots[NSLOTS];
@@ -147,6 +151,7 @@ static double ptr_x, ptr_y;
 static struct zwp_input_method_v1 *im;
 static struct zwp_input_panel_v1 *im_panel;
 static struct zwp_input_method_context_v1 *im_ctx;	/* the text field in use */
+static uint32_t im_serial;
 /* Set while opened by a text field. KWin places this surface at the bottom and moves
  * windows out of its way. The keyboard is normally drawn on it; when the keyboard is
  * moved to the top it is parked: kept, but empty, so moving back down is the same mode. */
@@ -165,7 +170,8 @@ static struct buffer buffers[3];
 static struct xkb_context *xkb;
 static struct xkb_keymap *keymap;
 static struct xkb_state *xstate;
-static int group;
+static int group, kde_group;
+static char layout_names[8][48];	/* from KDE, in the user's language */
 
 static void hide(void);
 static void move_panel(void);
@@ -221,6 +227,24 @@ static bool is_letter(int code)
 	return !strcmp(a, b);
 }
 
+/* The key that produces a symbol in the current layout. */
+static int find_sym(xkb_keysym_t want, bool *sh, bool *ag)
+{
+	char t[16];
+	for (int m = 0; m < 4; m++)
+		for (int i = 0; i < NKEYS; i++) {
+			if (keys[i].type != CHAR)
+				continue;
+			key_label(keys[i].code, m & 1, false, m >> 1, t, sizeof t);
+			if (xkb_state_key_get_one_sym(xstate, keys[i].code + 8) == want) {
+				*sh = m & 1;
+				*ag = m >> 1;
+				return keys[i].code;
+			}
+		}
+	return 0;
+}
+
 static int variants(const struct key *k, struct variant *v)
 {
 	bool sh = shift, ag = altgr;
@@ -235,11 +259,47 @@ static int variants(const struct key *k, struct variant *v)
 		if (!dup)
 			v[n++] = c;
 	}
+	/* Then what the layout does not have on this key. */
+	struct accent a[MAX_VAR];
+	char base[16];
+	key_label(k->code, sh, caps, ag, base, sizeof base);
+	int na = n ? accents(xkb, base, a, MAX_VAR) : 0;
+	for (int i = 0; i < na && n < MAX_VAR; i++) {
+		struct variant c = {.shift = sh, .altgr = ag, .dead = a[i].dead};
+		bool dup = false, x, y;
+		for (int j = 0; j < n; j++)
+			dup |= !strcmp(v[j].text, a[i].text);
+		if (im_ctx)
+			c.as_text = true; /* KDE can put any text into this field */
+		else if (!c.dead || !find_sym(c.dead, &x, &y))
+			continue;
+		strcpy(c.text, a[i].text);
+		if (!dup)
+			v[n++] = c;
+	}
 	return n;
+}
+
+/* Does this key type something that otherwise needs AltGr or is missing? */
+static bool key_needed(int code)
+{
+	for (int m = 0; m < 2; m++) {
+		char want[16], t[16];
+		bool found = !key_label(code, m, false, false, want, sizeof want);
+		for (int i = 0; i < NKEYS && !found; i++)
+			for (int n = 0; n < 2 && !found && keys[i].type == CHAR; n++)
+				found = keys[i].code != KEY_102ND && keys[i].code != KEY_RO &&
+					key_label(keys[i].code, n, false, false, t, sizeof t) && !strcmp(t, want);
+		if (!found)
+			return true;
+	}
+	return false;
 }
 
 static void keymap_changed(void)
 {
+	have_102nd = key_needed(KEY_102ND);
+	have_ro = key_needed(KEY_RO);
 	have_altgr = false;
 	for (int i = 0; i < NKEYS; i++) {
 		char t[16], u[16];
@@ -260,40 +320,89 @@ static void set_keymap(struct xkb_keymap *m)
 	xkb_keymap_unref(keymap);
 	keymap = m;
 	xstate = xkb_state_new(m);
+	group = kde_group < (int)xkb_keymap_num_layouts(m) ? kde_group : 0;
 	keymap_changed();
 }
 
-/* KDE keeps the active layout index on its session bus. */
-static void kde_layouts(const char *method, bool want_reply)
+/* KDE keeps the list of layouts and the active one on its session bus. */
+#define KDE_LAYOUTS "org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts"
+
+static void set_group(unsigned g)
 {
-	if (test_mode && !getenv("DECKBOARD_TEST_GROUP"))
-		return;
-	char cmd[256];
-	snprintf(cmd, sizeof cmd, "timeout 1 busctl --user call org.kde.keyboard /Layouts "
-		 "org.kde.KeyboardLayouts %s 2>/dev/null", method);
-	const char *t = getenv("DECKBOARD_TEST_GROUP");
-	unsigned g = 0;
-	if (t) {
-		g = atoi(t);
-	} else {
-		FILE *p = popen(cmd, "r");
-		if (!p)
-			return;
-		if (fscanf(p, "u %u", &g) != 1)
-			g = 0;
-		pclose(p);
-	}
-	if (want_reply && (int)g != group && g < xkb_keymap_num_layouts(keymap)) {
+	kde_group = g;
+	if ((int)g != group && g < xkb_keymap_num_layouts(keymap)) {
 		group = g;
 		keymap_changed();
 	}
+}
+
+static int layout_reply(sd_bus_message *m, void *d, sd_bus_error *e)
+{
+	(void)d, (void)e;
+	uint32_t g;
+	if (!sd_bus_message_is_method_error(m, NULL) && sd_bus_message_read(m, "u", &g) > 0)
+		set_group(g);
+	return 0;
+}
+
+static int layout_names_reply(sd_bus_message *m, void *d, sd_bus_error *e)
+{
+	(void)d, (void)e;
+	const char *id, *label, *name;
+	if (sd_bus_message_is_method_error(m, NULL) || sd_bus_message_enter_container(m, 'a', "(sss)") < 0)
+		return 0;
+	memset(layout_names, 0, sizeof layout_names);
+	for (size_t i = 0; i < sizeof layout_names / sizeof *layout_names &&
+			   sd_bus_message_read(m, "(sss)", &id, &label, &name) > 0; i++)
+		snprintf(layout_names[i], sizeof layout_names[i], "%s", name);
+	dirty = true;
+	return 0;
+}
+
+static void ask_layouts(void)
+{
+	if (!bus)
+		return;
+	sd_bus_call_method_async(bus, NULL, KDE_LAYOUTS, "getLayoutsList", layout_names_reply, NULL, "");
+	sd_bus_call_method_async(bus, NULL, KDE_LAYOUTS, "getLayout", layout_reply, NULL, "");
+}
+
+static int layouts_changed(sd_bus_message *m, void *d, sd_bus_error *e)
+{
+	(void)m, (void)d, (void)e;
+	ask_layouts();
+	return 0;
+}
+
+static void layouts_start(void)
+{
+	const char *t = getenv("DECKBOARD_TEST_GROUP");
+	if (t)
+		set_group(atoi(t));
+	if (!bus)
+		return;
+	static const char *const signals[] = {"layoutChanged", "layoutListChanged"};
+	for (int i = 0; i < 2; i++)
+		sd_bus_match_signal_async(bus, NULL, NULL, "/Layouts", "org.kde.KeyboardLayouts", signals[i],
+					  layouts_changed, NULL, NULL);
+	ask_layouts();
+}
+
+static const char *layout_name(void)
+{
+	if (xkb_keymap_num_layouts(keymap) < 2)
+		return NULL; /* nothing to tell apart */
+	if (group < (int)(sizeof layout_names / sizeof *layout_names) && *layout_names[group])
+		return layout_names[group];
+	return xkb_keymap_layout_get_name(keymap, group);
 }
 
 /* ================= layout ================= */
 
 static bool shown(const struct key *k)
 {
-	return k->type != ALTGR || have_altgr;
+	return k->type == ALTGR ? have_altgr : k->code == KEY_102ND && k->type == CHAR ? have_102nd
+	     : k->code == KEY_RO && k->type == CHAR ? have_ro : true;
 }
 
 static void layout(void)
@@ -406,15 +515,17 @@ static void type_key(struct key *k)
 	case ARROW_RIGHT:
 		tap(shift ? KEY_DOWN : KEY_RIGHT, false, false);
 		break;
-	case PASTE:
+	case PASTE: {
+		bool sh = false, ag = false;
+		int v = find_sym(XKB_KEY_v, &sh, &ag); /* elsewhere on Dvorak and others */
 		typer_key(typer, KEY_LEFTCTRL, true);
-		tap(KEY_V, false, false);
+		tap(v && !sh && !ag ? v : KEY_V, false, false);
 		typer_key(typer, KEY_LEFTCTRL, false);
 		break;
+	}
 	case GLOBE:
-		kde_layouts("switchToNextLayout", false);
-		kde_layouts("getLayout", true);
-		layout();
+		if (bus) /* KDE answers with layoutChanged */
+			sd_bus_call_method_async(bus, NULL, KDE_LAYOUTS, "switchToNextLayout", NULL, NULL, "");
 		break;
 	case EMOJI:
 		run("exec plasma-emojier");
@@ -465,7 +576,17 @@ static void slot_commit(struct slot *s)
 {
 	struct key *k = s->down;
 	if (k && k->type == CHAR && s->nvar) {
-		tap(k->code, s->var[s->sel].shift, s->var[s->sel].altgr);
+		struct variant *v = &s->var[s->sel];
+		bool sh, ag;
+		int code;
+		if (v->as_text && im_ctx) {
+			zwp_input_method_context_v1_commit_string(im_ctx, im_serial, v->text);
+		} else if (!v->dead && !v->as_text) {
+			tap(k->code, v->shift, v->altgr);
+		} else if (v->dead && (code = find_sym(v->dead, &sh, &ag))) {
+			tap(code, sh, ag);
+			tap(k->code, v->shift, v->altgr);
+		}
 		end_oneshots();
 	} else if (k && k->type == CHAR) {
 		type_key(k);
@@ -995,6 +1116,10 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		break;
 	case SPACE:
 		badge(c, "Y", x + 6, bl, glyph, bg);
+		if (layout_name()) {
+			color(c, fg, .45);
+			text(c, layout_name(), 12, weight, x + 40, w - 80, .5, cy);
+		}
 		break;
 	case ALTGR:
 		text(c, "AltGr", 12, weight, x, w, .5, cy);
@@ -1263,7 +1388,7 @@ static void surface_scaling(void)
 /* Overlay: we place the keyboard ourselves, on top of whatever is there. */
 static void overlay_create(void)
 {
-	kde_layouts("getLayout", true);
+	ask_layouts();
 	configured = false;
 	surface = wl_compositor_create_surface(compositor);
 	surface_scaling();
@@ -1326,7 +1451,7 @@ static void now_hidden(void)
 /* Draw the keyboard on KWin's panel (windows make room for it). */
 static void panel_fill(void)
 {
-	kde_layouts("getLayout", true);
+	ask_layouts();
 	surf_w = PANEL_MAX_W;
 	for (size_t i = 0; i < sizeof outputs / sizeof *outputs; i++)
 		if (outputs[i].w > 0 && outputs[i].w < surf_w)
@@ -1468,7 +1593,11 @@ static void c_type(void *d, struct zwp_input_method_context_v1 *c, uint32_t hint
 }
 static void c_action(void *d, struct zwp_input_method_context_v1 *c, uint32_t b, uint32_t i)
 { (void)d, (void)c, (void)b, (void)i; }
-static void c_commit(void *d, struct zwp_input_method_context_v1 *c, uint32_t s) { (void)d, (void)c, (void)s; }
+static void c_commit(void *d, struct zwp_input_method_context_v1 *c, uint32_t s)
+{
+	(void)d, (void)c;
+	im_serial = s;
+}
 static void c_lang(void *d, struct zwp_input_method_context_v1 *c, const char *l) { (void)d, (void)c, (void)l; }
 static const struct zwp_input_method_context_v1_listener ctx_listener = {
 	c_text, c_reset, c_type, c_action, c_commit, c_lang};
@@ -1931,6 +2060,7 @@ int main(int argc, char **argv)
 		bus = NULL;
 		fprintf(stderr, "deckboard: no D-Bus session\n");
 	}
+	layouts_start();
 	if (im && im_panel)
 		im_start();
 	int sfd = signalfd(-1, &sigs, SFD_CLOEXEC | SFD_NONBLOCK);

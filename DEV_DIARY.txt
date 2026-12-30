@@ -150,3 +150,38 @@ DISCOVERIES
   room at the bottom.
 - Lesson: headless test pictures never show a cursor, so a test comparing them
   could not fail. It now checks the requests sent to the desktop.
+
+
+2026-12-30  v0.3.0  Languages, using what the system has
+--------------------------------------------------------
+- 0.2.1 was confirmed on the real Deck (sleep, cursor and moving are right).
+- Wanted: many languages, without building our own language support.
+
+WHAT COMES FROM WHERE
+- Layouts, labels and characters: KDE's active keyboard layout (xkb).
+- Which layout is active, and its name: KDE's layout service on D-Bus. We listen
+  to its signals, so switching elsewhere shows at once.
+- Accents when holding a key: the list of KDE's own keyboard
+  (share/plasma/keyboard/diacritics/base.json) if installed, otherwise the
+  system's compose table, which also covers Greek, Cyrillic and others.
+- Typing a character the layout lacks: KDE's text input, in text fields KDE knows
+  about. Elsewhere the layout's own accent key plus the letter, if it has one.
+
+DECISIONS
+- Not used: Qt's or KDE's on-screen layouts. They need the Qt toolkit (memory)
+  and look like a phone keyboard, not like Steam's.
+- The layout name is on the space bar, only with two or more layouts, so with one
+  layout the keyboard still looks like Steam's.
+- Chinese, Japanese and Korean word input is left to programs such as Fcitx. KDE
+  allows one virtual keyboard at a time, so Fcitx would be picked instead of
+  Deckboard; STEAM + X should still work beside it (not tested).
+
+DISCOVERIES
+- German could not type < and >, French only with AltGr: European keyboards have one more key
+  beside left Shift, Brazilian and Japanese ones beside right Shift. Those keys
+  now appear only when the layout has something on them that is missing elsewhere
+  or needs AltGr. The US layout looks the same as before.
+- Paste sent Ctrl + the key where V is on a US keyboard. On Dvorak that is another
+  letter. It now looks for V in the layout.
+- KDE uses at most four layouts, even if more are listed. Not our limit.
+- Tested on KDE 6.4.5 with Czech, Greek, Ukrainian, German, Arabic, French, Hebrew.

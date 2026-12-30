@@ -31,7 +31,7 @@ def check(name, got, want):
     print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"\n     got  {got}\n     want {want}"), flush=True)
 
 class Desk:
-    def __init__(self, layout="us", size="1280x800", scale="1", config="", group=None):
+    def __init__(self, layout="us", size="1280x800", scale="1", config="", group=None, variant=""):
         for n in ("keys", "reports", "steam", "hid"):
             if os.path.exists(P(n)): os.unlink(P(n))
         os.makedirs(P("cfg/deckboard"), exist_ok=True)
@@ -48,7 +48,7 @@ class Desk:
         self.wait(lambda: any(f.startswith("sway-ipc") for f in os.listdir(T))
                   and any(f.startswith("wayland-") and not f.endswith(".lock") for f in os.listdir(T)))
         self.env = dict(env, WAYLAND_DISPLAY=[f for f in os.listdir(T) if f.startswith("wayland-") and not f.endswith(".lock")][0],
-                        SWAYSOCK=P([f for f in os.listdir(T) if f.startswith("sway-ipc")][0]), XKB_DEFAULT_LAYOUT=layout)
+                        SWAYSOCK=P([f for f in os.listdir(T) if f.startswith("sway-ipc")][0]), XKB_DEFAULT_LAYOUT=layout, XKB_DEFAULT_VARIANT=variant)
         if group is not None: self.env["DECKBOARD_TEST_GROUP"] = str(group)
         self.hid = os.open(P("hid"), os.O_RDWR)
         self.proc = subprocess.Popen([BIN, "daemon"], env=self.env, stderr=open(P("log"), "a"))
@@ -221,6 +221,25 @@ def test_czech():
     d = Desk("us,cz", group=1); d.chord(); d.shot("cz")
     d.left(*L(KX["1"], ROW[0])); d.tap("LCLICK"); check("key codes stay physical", d.keys(), "1")
     d.close()
+
+def test_accents():
+    """No KDE text field here: only what the layout can type, directly or with its accent keys."""
+    d = Desk("de"); d.chord()
+    d.right(*R(685, ROW[3])); d.down("RCLICK"); time.sleep(.6); d.shot("accents-de"); d.right(-1, 0); d.up("RCLICK")
+    check("slide to the last one: accent key (dot below), then the letter", d.keys(), "+AltGr j -AltGr n")
+    d.right(*R(685, ROW[3])); d.down("RCLICK"); time.sleep(.6); d.up("RCLICK"); check("no slide: the letter itself", d.keys(), "n")
+    d.close(); d = Desk("us"); d.chord()
+    d.right(*R(685, ROW[3])); d.down("RCLICK"); time.sleep(.6); d.shot("accents-us"); d.right(-1, 0); d.up("RCLICK")
+    check("a layout without accent keys offers none", d.keys(), "+Shift n -Shift"); d.close()
+    d = Desk("us", variant="dvorak"); d.chord(); d.left(); d.right(*R(1130, ROW[4])); d.tap("RCLICK")
+    check("Paste finds V on Dvorak", d.keys(), "+Ctrl . -Ctrl"); d.close()
+
+def test_extra_keys():
+    """Keys that only some countries' keyboards have, next to the Shift keys."""
+    for layout, x, side, want in (("de", 215, L, "86"), ("fr", 215, L, "86"), ("br", 1060, R, "89"), ("us", 215, L, "z"), ("cz", 215, L, "86")):
+        d = Desk(layout); d.chord(); d.shot("extra-" + layout); p = side(x, ROW[3])
+        (d.left if side is L else d.right)(*p); d.tap("LCLICK" if side is L else "RCLICK")
+        check(f"{layout}: key beside Shift", d.keys(), want); d.close()
 
 def test_real_keyboard():
     """A desktop with a keyboard sends its layout and repeat rate (crashed 0.1.0 on a real Deck)."""

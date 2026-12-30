@@ -42,14 +42,25 @@ window, and back at the bottom windows make room again. One opened with STEAM + 
 | D-pad or left stick, A | move the highlight, press the key |
 | Menu button | move between bottom and top |
 | B | close |
-| hold a key | Shift and AltGr characters of that key |
+| hold a key | its Shift and AltGr characters, accents and related signs |
 | Shift key once / twice | next letter only / locked |
 | touchscreen, mouse | work too |
 | **extra:** hold L4 / R4 / L5, press R5 | Ctrl / Alt / Meta, Esc |
 
 The extras use buttons Steam's keyboard leaves alone. Turn them off with `grips = 0`.
 
-Keys show and type whatever layout is set in System Settings > Keyboard; the globe key switches layouts.
+## Languages
+
+Deckboard has no language list of its own. It uses what you set in **System Settings > Keyboard > Layouts**:
+
+- key labels, extra keys and characters come from the active layout, for any language that types letter by letter;
+- the globe key switches to the next layout; with more than one, the space bar shows which is active.
+  Switching elsewhere in KDE, or adding a layout, shows up at once. KDE uses at most four layouts;
+- hold a key for accents and related characters. They come from KDE's own keyboard if it is installed,
+  otherwise from the system's compose table. In a text field that KDE knows about (with Deckboard picked
+  as virtual keyboard) all of them are offered, elsewhere only those the layout can type.
+
+Chinese, Japanese and Korean word input needs a separate program such as Fcitx.
 
 ## Going back to an older version
 
@@ -65,8 +76,8 @@ Settings: `~/.config/deckboard/config` (never overwritten by updates).
 ## Differences from Steam's keyboard
 
 - The emoji key opens KDE's emoji picker; there are no Steam stickers.
-- Holding a key offers what your layout can type, not Steam's fixed list of accents.
-- No Chinese/Japanese/Korean word suggestions, no colour themes yet.
+- Holding a key offers accents from the system's lists, not Steam's own.
+- No Chinese/Japanese/Korean word input, no colour themes yet.
 - While Deckboard waits in the background it holds the controller, so games started without Steam do
   not see the Deck's gamepad. Set `steam_x = 0` (and open it from the menu) or use `setup.sh disable`.
 

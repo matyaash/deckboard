@@ -1,5 +1,5 @@
 """Deckboard as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
-Run as: dbus-run-session -- python3 tests/kde.py
+Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages]
 Needs kwin_wayland 6, systemsettings, qml6, kwriteconfig6, busctl, python3-jeepney, python3-pil, sway and grim."""
 import os, signal, struct, subprocess, sys, tempfile, time
 from jeepney import DBusAddress, new_method_call
@@ -7,7 +7,9 @@ from jeepney.io.blocking import open_dbus_connection
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIST = sys.argv[1]
+LANGUAGES = "--languages" in sys.argv
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+DIST = args[0]
 SHOTS = os.path.join(ROOT, "build/shots"); os.makedirs(SHOTS, exist_ok=True)
 T = tempfile.mkdtemp(prefix="deckboard-kde-"); os.chmod(T, 0o700)
 P = lambda n: os.path.join(T, n)
@@ -60,6 +62,11 @@ def keys():
     return [c for i in range(0, len(raw), 24) for _, _, t, c, v in [struct.unpack("<qqHHi", raw[i:i + 24])] if t == 1 and v]
 def grabbed(): return open(P("reports")).read().split()[-1:] != ["8e00"] and os.path.getsize(P("reports")) > 0
 
+def layouts(*names):
+    os.makedirs(P(".config"), exist_ok=True)
+    open(P(".config/kxkbrc"), "w").write(f"[Layout]\nUse=true\nLayoutList={','.join(names)}\nVariantList={',' * (len(names) - 1)}\n")
+if LANGUAGES: layouts("us", "cz", "gr", "ua")
+
 # KWin runs as a window of a headless sway, whose screen we can photograph.
 open(P("sway.conf"), "w").write("output HEADLESS-1 mode 1280x800\ndefault_border none\n")
 sway = subprocess.Popen(["sway", "-c", P("sway.conf")], env=dict(env, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1"),
@@ -72,8 +79,8 @@ kwin = subprocess.Popen([os.environ.get("KWIN", "kwin_wayland"), "--wayland-disp
 assert until(lambda: os.path.exists(P("wl-k")), 15), open(P("kwin.log")).read()
 env.update(WAYLAND_DISPLAY="wl-k", QT_QPA_PLATFORM="wayland")
 try:
-    if len(sys.argv) > 2: # upgrade from an older version
-        subprocess.run([sys.argv[2] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid) and pid()
+    if len(args) > 1: # upgrade from an older version
+        subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid) and pid()
         check("older version runs first", bool(old))
     print(subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
     listing = P(".local/share/applications/deckboard-virtual-keyboard.desktop")
@@ -101,6 +108,42 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         a = subprocess.Popen(["qml6", P("a.qml")], env=env, stderr=open(P("app.log"), "w")); time.sleep(2.5); return a
     app = start()
     def touch(x, y): ev(f"td {x} {y}", "tu"); time.sleep(.6)
+    if LANGUAGES:
+        KB = DBusAddress("/Layouts", "org.kde.keyboard", "org.kde.KeyboardLayouts")
+        active = lambda: bus.send_and_get_reply(new_method_call(KB, "getLayout")).body[0]
+        typed = lambda: open(P("app.log")).read().split("TEXT")[-1].split(maxsplit=1)[1:]
+        text = lambda: "".join(typed()).strip()
+        row = lambda n: 800 - 239 + 26 + 47 * n
+        def hold(x, y, name, to=None):
+            ev(f"td {x} {y}"); time.sleep(.7); shot(name)
+            if to: ev(f"tm {to} {y}"); time.sleep(.1)
+            ev("tu"); time.sleep(.3)
+        touch(1000, 400) # the simulated touchscreen is only plugged in by its first tap
+        touch(300, 130); check("opens", drawn()); space = lambda im: im.crop((230, 755, 750, 795)).tobytes()
+        us = shot("lang-us"); touch(160, row(4)); cz = shot("lang-cz")
+        check("globe key switches KDE's layout", active(), 1); check("and the name on the space bar", space(us) != space(cz))
+        ev("k 3"); time.sleep(.2); check("Czech key types", text(), "ě")
+        hold(640 + 45, row(3), "lang-accents", to=640 + 45 + 40 - 48 * 4); print("     field:", text())
+        check("an accent this layout lacks reaches the field", text()[1:] in list("ñńňņǹṅ"))
+        check("without key presses", keys(), [])
+        for i, n in ((2, "gr"), (3, "ua")):
+            bus.send_and_get_reply(new_method_call(KB, "setLayout", "u", (i,))); time.sleep(.5)
+            check(f"layout changed elsewhere: {n} labels appear", us.tobytes() != shot("lang-" + n).tobytes())
+        ev("k 33"); time.sleep(.2); check("Ukrainian key types", text()[-1:], "а")
+        touch(160, row(4)); check("globe goes round to the first", active(), 0)
+        check("and shows it again", space(shot("lang-now")) == space(us))
+        layouts("de", "ara", "fr", "il")
+        from jeepney import new_signal
+        bus.send(new_signal(DBusAddress("/Layouts", interface="org.kde.keyboard"), "reloadConfig")); time.sleep(1)
+        de = shot("lang-de"); check("new layouts picked in System Settings appear at once", space(de) != space(us))
+        for n in ("ara", "fr", "il"): touch(160, row(4)); shot("lang-" + n)
+        check("all four reachable", active(), 3); check("still running", bool(pid()))
+        layouts("us", "cz", "de", "gr", "ua", "ara")
+        bus.send(new_signal(DBusAddress("/Layouts", interface="org.kde.keyboard"), "reloadConfig")); time.sleep(1)
+        n = []
+        for i in range(7): n.append(active()); touch(160, row(4))
+        check("six layouts: KDE itself only uses the first four", n, [0, 1, 2, 3, 0, 1, 2])
+        print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
     check("nothing shown yet", (drawn(), prop("visible")), (False, False))
     ev("m 300 130", "c"); time.sleep(.6)
     check("a mouse click in a field does not open it", (drawn(), grabbed()), (False, False))
