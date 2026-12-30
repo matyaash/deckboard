@@ -71,3 +71,20 @@ NOT YET VERIFIED ON A REAL DECK
 - The v0.1.0 tag could not be pushed from the development session (error 403).
   v0.1.0 is commit 1681174.
 - This diary was started, to remember which choices were made and why.
+
+
+2026-12-30  v0.1.1  Crash at start on the real Deck
+---------------------------------------------------
+- First run on a real Deck: 0.1.0 aborted as soon as it started (signal 6 inside
+  libwayland).
+- Cause: the desktop announces the keyboard's repeat rate, and we had no handler
+  for that event. libwayland aborts the program when a handler is missing, even
+  for an event we do not care about.
+- Why the tests missed it: the simulated desktop had no keyboard, so the event
+  was never sent. There is now a test that plugs one in.
+- Lesson: every Wayland listener needs all events of its bound version, even as
+  empty functions. The others were checked and are complete.
+- Now also tried under KWin, KDE's window manager (5.27, older than the Deck's):
+  0.1.0 crashes there in the same way, 0.1.1 opens, types and closes.
+- The installer said all was well although the program had crashed. It now checks
+  that Deckboard is still running after the start.

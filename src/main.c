@@ -1335,8 +1335,12 @@ static void k_key(void *d, struct wl_keyboard *k, uint32_t s, uint32_t t, uint32
 { (void)d, (void)k, (void)s, (void)t, (void)c, (void)st; }
 static void k_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t a, uint32_t b, uint32_t c, uint32_t g)
 { (void)d, (void)k, (void)s, (void)a, (void)b, (void)c, (void)g; }
+static void k_repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay)
+{ (void)d, (void)k, (void)rate, (void)delay; }
+/* Every event of the bound version needs a handler, even an empty one:
+ * libwayland aborts the program when a needed one is missing. */
 static const struct wl_keyboard_listener kbd_listener = {
-	.keymap = k_keymap, .enter = k_enter, .leave = k_leave, .key = k_key, .modifiers = k_mods};
+	k_keymap, k_enter, k_leave, k_key, k_mods, k_repeat};
 
 static void seat_caps(void *d, struct wl_seat *s, uint32_t have)
 {

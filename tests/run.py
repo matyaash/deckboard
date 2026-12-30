@@ -211,6 +211,21 @@ def test_czech():
     d.left(*L(KX["1"], ROW[0])); d.tap("LCLICK"); check("key codes stay physical", d.keys(), "1")
     d.close()
 
+def test_real_keyboard():
+    """A desktop with a keyboard sends its layout and repeat rate (crashed 0.1.0 on a real Deck)."""
+    d = Desk("us")
+    kb = subprocess.Popen([os.path.join(ROOT, "build/test-keyboard"), "cz"], env=d.env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True)
+    check("keyboard plugged in", kb.stdout.readline(), "ready\n"); time.sleep(.3)
+    check("still running", d.proc.poll(), None)
+    if d.proc.poll() is None:
+        d.chord(); d.shot("real-keyboard-cz"); check("opens", d.visible(), True)
+        d.tap("A"); check("types", d.keys(), "g")
+        kb.stdin.close(); kb.wait(3); time.sleep(.2); check("survives unplugging", d.proc.poll(), None)
+        check("quits cleanly", d.close(), 0)
+    else:
+        kb.kill(); d.sway.terminate()
+
 def test_big_monitor():
     d = Desk(size="2560x1440", scale="1.25"); before = d.pixel(100, 1100); d.chord(); d.shot("monitor-1.25x")
     check("sides are transparent", d.pixel(100, 1100), before)

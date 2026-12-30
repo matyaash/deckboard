@@ -25,7 +25,13 @@ build/wlr-virtual-pointer-unstable-v1.h: tests/wlr-virtual-pointer-unstable-v1.x
 	wayland-scanner client-header $< $@
 build/wlr-virtual-pointer-unstable-v1.c: tests/wlr-virtual-pointer-unstable-v1.xml | build
 	wayland-scanner private-code $< $@
-test: build/deckboard build/test-pointer
+build/test-keyboard: tests/keyboard.c build/virtual-keyboard-unstable-v1.h build/virtual-keyboard-unstable-v1.o
+	$(CC) $(CFLAGS) -o $@ $< build/virtual-keyboard-unstable-v1.o $(LDLIBS)
+build/virtual-keyboard-unstable-v1.h: tests/virtual-keyboard-unstable-v1.xml | build
+	wayland-scanner client-header $< $@
+build/virtual-keyboard-unstable-v1.c: tests/virtual-keyboard-unstable-v1.xml | build
+	wayland-scanner private-code $< $@
+test: build/deckboard build/test-pointer build/test-keyboard
 	python3 tests/run.py
 dist: build/deckboard
 	packaging/make-dist.sh
