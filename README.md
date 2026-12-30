@@ -46,9 +46,25 @@ window, and back at the bottom windows make room again. One opened with STEAM + 
 | hold a key | its Shift and AltGr characters, accents and related signs |
 | Shift key once / twice | next letter only / locked |
 | touchscreen, mouse | work too |
-| **extra:** hold L4 / R4 / L5, press R5 | Ctrl / Alt / Meta, Esc |
+| **extra:** hold L4 / R4 / L5, press R5 | Ctrl / Alt / Super, Esc |
 
-The extras use buttons Steam's keyboard leaves alone. Turn them off with `grips = 0`.
+The back buttons are ones Steam's keyboard leaves alone. Turn them and their hints off with `grips = 0`.
+
+### Ctrl, Alt, Super, Esc and F keys
+
+Steam's keyboard has none of these. They are second meanings of its keys, for every way of typing:
+
+| Hold | Is |
+|---|---|
+| smiley / globe / Paste | Ctrl / Alt / Super |
+| Tab | Esc |
+
+Ctrl, Alt and Super work like the Shift key: on for the next key, pressed again they lock (really held
+down, for Alt+Tab or Ctrl+click), once more they are off. They add up. Or hold one and press another key.
+
+**Shift + Paste** opens the Fn layer: Esc and F1 to F12 in the number row, Print Screen, Insert, Delete, Home,
+End, Page Up, Page Down and the four arrows on the letters, and Ctrl, Alt, Super and Menu in the bottom row
+with a normal press. It stays until you press Fn again.
 
 ### Xbox, PlayStation and other gamepads
 
@@ -100,6 +116,8 @@ install the older download.
 ## Differences from Steam's keyboard
 
 - The emoji key opens KDE's emoji picker; there are no Steam stickers.
+- The small Ctrl, Alt, Super and Esc labels, the back button hints and the Fn layer are additions.
+- The smiley, globe, Paste and Tab act when you let go, as holding them means something else.
 - Holding a key offers accents from the system's lists, not Steam's own.
 - No Chinese/Japanese/Korean word input, no colour themes yet.
 - While Deckboard waits in the background it holds the controller, so games started without Steam do

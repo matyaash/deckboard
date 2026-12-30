@@ -91,6 +91,13 @@ static bool have_102nd, have_ro; /* the extra keys of European and Brazilian/Jap
 /* Toggle states: bit 0 one-shot, bit 1 locked, bit 2 held by a finger. */
 static int shift, caps, altgr;
 static bool shift_used;
+/* Ctrl, Alt and Super, which Steam's keyboard lacks: the same states, and the Deck's back buttons. */
+enum { CTRL, ALT, SUPER, NMODS };
+static const int mod_code[NMODS] = {KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA};
+static const char *const mod_name[NMODS] = {"Ctrl", "Alt", "Super"};
+static int mods[NMODS];
+static bool mod_grip[NMODS], mod_pulse[NMODS], mod_sent[NMODS], esc_grip;
+static bool fn;			/* the layer with the keys Steam's keyboard lacks */
 
 /* ---------- input sources ---------- */
 enum { S_PAD, S_LEFT, S_RIGHT, S_POINTER, S_TOUCH, NSLOTS = S_TOUCH + 10 };
@@ -103,6 +110,8 @@ struct slot {
 	struct key *hover;
 	struct key *down;	/* pressed and not yet typed, or repeating */
 	bool toggle_held;	/* finger resting on Shift/AltGr */
+	bool typed;		/* typed when pressed, so not again on release */
+	int mod;		/* 1 + the modifier this long press switched on */
 	int64_t due;		/* long press or repeat deadline, 0 = none */
 	int nvar, sel;		/* open accent popup */
 	double ext_x, ext_y;
@@ -123,7 +132,6 @@ static uint64_t ignore_buttons;	/* held since before the keyboard opened */
 static bool grabbed, releasing;
 static int64_t shown_at, grab_time, release_time, x_due, nav_due;
 static int nav_dir;
-static uint32_t grip_down;
 static bool test_mode;
 
 static struct wl_display *display;
@@ -446,8 +454,60 @@ static struct key *key_at(double x, double y)
 
 /* ================= typing ================= */
 
+/* What the keys are in the Fn layer, by position. */
+static const struct { int key, code; const char *name; } fn_keys[] = {
+	{KEY_GRAVE, KEY_ESC, "Esc"},
+	{KEY_1, KEY_F1, "F1"}, {KEY_2, KEY_F2, "F2"}, {KEY_3, KEY_F3, "F3"}, {KEY_4, KEY_F4, "F4"},
+	{KEY_5, KEY_F5, "F5"}, {KEY_6, KEY_F6, "F6"}, {KEY_7, KEY_F7, "F7"}, {KEY_8, KEY_F8, "F8"},
+	{KEY_9, KEY_F9, "F9"}, {KEY_0, KEY_F10, "F10"}, {KEY_MINUS, KEY_F11, "F11"}, {KEY_EQUAL, KEY_F12, "F12"},
+	{KEY_Q, KEY_SYSRQ, "PrtSc"}, {KEY_W, KEY_INSERT, "Ins"}, {KEY_E, KEY_DELETE, "Del"},
+	{KEY_U, KEY_HOME, "Home"}, {KEY_I, KEY_UP, "↑"}, {KEY_O, KEY_END, "End"}, {KEY_P, KEY_PAGEUP, "PgUp"},
+	{KEY_J, KEY_LEFT, "←"}, {KEY_K, KEY_DOWN, "↓"}, {KEY_L, KEY_RIGHT, "→"}, {KEY_SEMICOLON, KEY_PAGEDOWN, "PgDn"},
+};
+static int fn_find(const struct key *k)
+{
+	for (int i = 0; i < (int)(sizeof fn_keys / sizeof *fn_keys); i++)
+		if (k->type == CHAR && fn_keys[i].key == k->code)
+			return i;
+	return -1;
+}
+
+/* Which modifier a key stands for, or -1. In the layer it is that key; otherwise a long
+ * press makes it so, and it stays so while the modifier is on. */
+static int mod_of(const struct key *k)
+{
+	return k->type == EMOJI ? CTRL : k->type == GLOBE ? ALT
+	     : k->type == (fn ? ARROW_LEFT : PASTE) ? SUPER : -1;
+}
+static bool is_mod(const struct key *k)
+{
+	int m = mod_of(k);
+	return m >= 0 && (fn || (mods[m] && !(k->type == PASTE && shift)));
+}
+static bool any_mod(void)
+{
+	for (int i = 0; i < NMODS; i++)
+		if (mods[i] || mod_grip[i])
+			return true;
+	return false;
+}
+
+/* Press or release the real keys. Locked ones stay down, for Alt+Tab or Ctrl+click. */
+static void mods_sync(void)
+{
+	for (int i = 0; i < NMODS; i++) {
+		bool want = mods[i] & 2 || mod_grip[i] || mod_pulse[i];
+		if (want != mod_sent[i])
+			typer_key(typer, mod_code[i], want);
+		mod_sent[i] = want;
+	}
+}
+
 static void tap(int code, bool sh, bool ag)
 {
+	for (int i = 0; i < NMODS; i++)
+		mod_pulse[i] |= mods[i] != 0;
+	mods_sync();
 	if (sh)
 		typer_key(typer, KEY_LEFTSHIFT, true);
 	if (ag)
@@ -458,6 +518,8 @@ static void tap(int code, bool sh, bool ag)
 		typer_key(typer, KEY_RIGHTALT, false);
 	if (sh)
 		typer_key(typer, KEY_LEFTSHIFT, false);
+	memset(mod_pulse, 0, sizeof mod_pulse);
+	mods_sync();
 }
 
 static void end_oneshots(void)
@@ -467,6 +529,9 @@ static void end_oneshots(void)
 		shift &= 4;
 	if ((altgr & 3) == 1)
 		altgr &= 4;
+	for (int i = 0; i < NMODS; i++)
+		if ((mods[i] & 3) == 1)
+			mods[i] &= 4;
 	shift_used = true;
 }
 
@@ -479,7 +544,8 @@ static void toggle_caps(void)
 {
 	/* The real Caps Lock is used, so it is right for every language. */
 	caps = caps ? 0 : 2;
-	tap(KEY_CAPSLOCK, false, false);
+	typer_key(typer, KEY_CAPSLOCK, true);
+	typer_key(typer, KEY_CAPSLOCK, false);
 	dirty = true;
 }
 
@@ -498,9 +564,17 @@ static void run(const char *cmd)
 static void type_key(struct key *k)
 {
 	dirty = true;
+	if (is_mod(k)) {
+		int m = mod_of(k);
+		mods[m] = cycle(mods[m]);
+		mods_sync();
+		return;
+	}
 	switch (k->type) {
 	case CHAR:
-		tap(k->code, shift, altgr);
+		if (fn && fn_find(k) < 0)
+			return;
+		tap(fn ? fn_keys[fn_find(k)].code : k->code, shift, altgr && !fn);
 		break;
 	case TAB: case ENTER: case SPACE: case BACKSPACE:
 		tap(k->code, shift, false);
@@ -518,14 +592,23 @@ static void type_key(struct key *k)
 		tap(shift ? KEY_UP : KEY_LEFT, false, false);
 		break;
 	case ARROW_RIGHT:
+		if (fn) {
+			tap(KEY_COMPOSE, shift, false);
+			break;
+		}
 		tap(shift ? KEY_DOWN : KEY_RIGHT, false, false);
 		break;
 	case PASTE: {
+		if (fn || shift) {
+			fn = !fn;
+			shift &= 4;
+			shift_used = true;
+			return;
+		}
 		bool sh = false, ag = false;
 		int v = find_sym(XKB_KEY_v, &sh, &ag); /* elsewhere on Dvorak and others */
-		typer_key(typer, KEY_LEFTCTRL, true);
+		mod_pulse[CTRL] = true;
 		tap(v && !sh && !ag ? v : KEY_V, false, false);
-		typer_key(typer, KEY_LEFTCTRL, false);
 		break;
 	}
 	case GLOBE:
@@ -574,7 +657,15 @@ static void slot_clear(struct slot *s)
 	s->down = NULL;
 	s->due = 0;
 	s->nvar = 0;
+	s->typed = false;
+	s->mod = 0;
 	dirty = true;
+}
+
+/* Has a second meaning when held, so the first one waits for the release. */
+static bool holds(const struct key *k)
+{
+	return !fn && !is_mod(k) && (k->type == CHAR || k->type == TAB || (mod_of(k) >= 0 && !(k->type == PASTE && shift)));
 }
 
 static void slot_commit(struct slot *s)
@@ -593,36 +684,50 @@ static void slot_commit(struct slot *s)
 			tap(k->code, v->shift, v->altgr);
 		}
 		end_oneshots();
-	} else if (k && k->type == CHAR) {
+	} else if (k && s->mod) {
+		mods[s->mod - 1] &= 3; /* used while held: off, otherwise still on for the next key */
+		mods_sync();
+	} else if (k && !s->typed) {
 		type_key(k);
 	}
 	slot_clear(s);
 }
 
+static void slot_due(struct slot *s);
 static void slot_down(struct slot *s, struct key *k)
 {
 	if (!k)
 		return;
 	/* Fast two-thumb typing: whatever another finger still holds comes first. */
 	for (int i = 0; i < NSLOTS; i++)
-		if (slots[i].down && slots[i].down->type == CHAR && !slots[i].nvar)
-			slot_commit(&slots[i]);
+		if (slots[i].down && !slots[i].typed && !slots[i].mod && !slots[i].nvar) {
+			if (mod_of(slots[i].down) >= 0)
+				slot_due(&slots[i]); /* held together with another key: a modifier */
+			else
+				slot_commit(&slots[i]);
+		}
 	flash(k);
 	press_haptic(s);
 	bool finger = slot_id(s) >= S_TOUCH;
 	if (finger && (k->type == SHIFT_L || k->type == SHIFT_R)) {
 		s->toggle_held = true;
 		s->down = k;
+		s->typed = true;
 		shift |= 4;
 		shift_used = false;
 		return;
 	}
 	s->down = k;
-	if (k->type == CHAR) {
+	/* With Ctrl, Alt or Super a letter is a command: typed at once, so that it does not
+	 * matter which is let go first, and without accents. */
+	if (holds(k) && !(any_mod() && (k->type == CHAR || k->type == TAB))) {
 		s->due = now_ms() + LONG_PRESS;	/* typed on release */
 		return;
 	}
-	if (k->type == BACKSPACE || k->type == ARROW_LEFT || k->type == ARROW_RIGHT)
+	s->typed = true;
+	int f = fn ? fn_find(k) : -1;
+	if (k->type == BACKSPACE || (!is_mod(k) && (k->type == ARROW_LEFT || (k->type == ARROW_RIGHT && !fn))) ||
+	    (k->type == CHAR && (!fn || (f >= 0 && fn_keys[f].code >= KEY_HOME))))
 		s->due = now_ms() + LONG_PRESS;
 	type_key(k);
 }
@@ -643,9 +748,22 @@ static void slot_due(struct slot *s)
 	s->due = 0;
 	if (!k)
 		return;
-	if (k->type != CHAR) {
+	if (s->typed) {
 		type_key(k);
 		s->due = now_ms() + KEY_REPEAT;
+		return;
+	}
+	if (k->type == TAB) {
+		s->typed = true;
+		tap(KEY_ESC, shift, false);
+		end_oneshots();
+		dirty = true;
+		return;
+	}
+	if (mod_of(k) >= 0) {
+		s->mod = 1 + mod_of(k);
+		mods[s->mod - 1] = 1 | 4;
+		dirty = true;
 		return;
 	}
 	s->nvar = variants(k, s->var);
@@ -728,16 +846,19 @@ static struct key *find_key(enum type t)
 	return NULL;
 }
 
-static void grip(int bit, int code, uint64_t pressed, uint64_t released)
+/* The Deck's back buttons. */
+static void grips(uint64_t down)
 {
-	if (pressed & B(bit)) {
-		typer_key(typer, code, true);
-		grip_down |= 1u << (bit & 31);
+	static const int bits[NMODS] = {BI_L4, BI_R4, BI_L5};
+	for (int i = 0; i < NMODS; i++) {
+		dirty |= mod_grip[i] != !!(down & B(bits[i]));
+		mod_grip[i] = down & B(bits[i]);
 	}
-	if ((released & B(bit)) && grip_down & 1u << (bit & 31)) {
-		typer_key(typer, code, false);
-		grip_down &= ~(1u << (bit & 31));
-	}
+	mods_sync();
+	bool esc = down & B(BI_R5);
+	if (esc != esc_grip)
+		typer_key(typer, KEY_ESC, esc);
+	esc_grip = esc;
 }
 
 static void pad_update(int id, bool touch, double x, double y)
@@ -789,6 +910,8 @@ static void controller_visible(void)
 
 	pad_update(S_LEFT, cur & B(BI_LPAD_TOUCH), deck.lx, deck.ly);
 	pad_update(S_RIGHT, cur & B(BI_RPAD_TOUCH), deck.rx, deck.ry);
+	if (cfg.grips)
+		grips(cur);
 	click(&slots[S_LEFT], BI_LPAD_CLICK, BI_L2, pressed, released, &l2_click);
 	click(&slots[S_RIGHT], BI_RPAD_CLICK, BI_R2, pressed, released, &r2_click);
 	if (!visible)
@@ -826,13 +949,6 @@ static void controller_visible(void)
 		slot_up(&slots[S_PAD]);
 	if (!visible)
 		return;
-	if (cfg.grips) {
-		grip(BI_L4, KEY_LEFTCTRL, pressed, released);
-		grip(BI_R4, KEY_LEFTALT, pressed, released);
-		grip(BI_L5, KEY_LEFTMETA, pressed, released);
-		grip(BI_R5, KEY_ESC, pressed, released);
-	}
-
 	int dir = 0;
 	for (int b = BI_UP; b <= BI_DOWN; b++)
 		if (cur & B(b))
@@ -943,6 +1059,7 @@ static void hid_lost(void)
 	prev_deck = deck;
 	for (int i = S_PAD; i <= S_RIGHT; i++)
 		slots[i] = (struct slot){0};
+	grips(0);
 	x_due = nav_due = 0;
 	nav_dir = 0;
 	if (!(shift & 1))
@@ -1096,7 +1213,11 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	uint32_t fg = COL_TEXT, glyph = COL_GLYPH;
 	int weight = PANGO_WEIGHT_NORMAL;
 	int tog = k->type == SHIFT_L || k->type == SHIFT_R ? shift : k->type == CAPS ? caps
-		: k->type == ALTGR ? altgr : 0;
+		: k->type == ALTGR ? altgr : k->type == PASTE && fn ? 2 : 0;
+	int m = mod_of(k);
+	bool grip_on = m >= 0 && mod_grip[m];
+	if (m >= 0 && (is_mod(k) || grip_on))
+		tog = mods[m] | (grip_on ? 2 : 0);
 	bool hot = slots[S_LEFT].hover == k || slots[S_RIGHT].hover == k || slots[S_POINTER].hover == k ||
 		   (k == focus && !pads_active() && (hid >= 0 || pads_count()));
 
@@ -1124,8 +1245,28 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	bool l_free = !slots[S_LEFT].active || !cfg.trigger_click;
 	bool r_free = !slots[S_RIGHT].active || !cfg.trigger_click;
 	double low = y + h - 14, bl = y + h - 12;
+	/* the back buttons, on the keys that do the same */
+	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
+	if (back && cfg.grips && pad_kind == KIND_DECK)
+		badge(c, back, x + w - 29, bl, tog || hot ? fg : glyph, bg);
+	color(c, fg, 1);
+	if (m >= 0 && (is_mod(k) || grip_on)) {
+		text(c, mod_name[m], 12, weight, x, w, .5, cy);
+		return;
+	}
+	if ((m >= 0 && !(k->type == PASTE && (fn || shift))) || (k->type == TAB && !fn)) { /* when held */
+		color(c, fg, .45);
+		text(c, m >= 0 ? mod_name[m] : "Esc", 11, weight, x + 8, w - 16, m >= 0 ? .5 : 0, y + 8);
+		color(c, fg, 1);
+	}
 	switch (k->type) {
 	case CHAR: {
+		if (fn) {
+			int f = fn_find(k);
+			if (f >= 0)
+				text(c, fn_keys[f].name, 12, weight, x, w, .5, cy);
+			break;
+		}
 		char main[16], alt[16], ag[16];
 		key_label(k->code, shift, caps, altgr, main, sizeof main);
 		if (is_letter(k->code) || altgr) {
@@ -1182,15 +1323,19 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		text(c, "AltGr", 12, weight, x, w, .5, cy);
 		break;
 	case PASTE:
-		text(c, "Paste", 12, weight, x, w, .5, cy);
+		text(c, fn || shift ? "Fn" : "Paste", 12, weight, x, w, .5, fn || shift ? cy : cy + 6);
 		break;
 	case EMOJI:
-		icon_emoji(c, cx, cy);
+		icon_emoji(c, cx, cy + 6);
 		break;
 	case GLOBE:
-		icon_globe(c, cx, cy);
+		icon_globe(c, cx, cy + 6);
 		break;
 	case ARROW_LEFT: case ARROW_RIGHT: {
+		if (fn) {
+			text(c, "Menu", 12, weight, x, w, .5, cy);
+			break;
+		}
 		double side = k->type == ARROW_LEFT ? M_PI : 0;
 		double vert = k->type == ARROW_LEFT ? -M_PI / 2 : M_PI / 2;
 		icon_arrow(c, cx, shift ? cy : cy + 7, shift ? vert : side, 7);
@@ -1488,12 +1633,9 @@ static void now_hidden(void)
 	visible = false;
 	if (caps)
 		toggle_caps();
-	static const int grip_keys[][2] = {{BI_L4, KEY_LEFTCTRL}, {BI_R4, KEY_LEFTALT},
-					   {BI_L5, KEY_LEFTMETA}, {BI_R5, KEY_ESC}};
-	for (int i = 0; i < 4; i++)
-		if (grip_down & 1u << (grip_keys[i][0] & 31))
-			typer_key(typer, grip_keys[i][1], false);
-	grip_down = 0;
+	memset(mods, 0, sizeof mods);
+	grips(0);
+	fn = false;
 	shift = altgr = 0;
 	x_due = nav_due = 0;
 	nav_dir = 0;
@@ -1745,6 +1887,8 @@ static void t_cancel(void *d, struct wl_touch *t)
 	for (int i = S_TOUCH; i < NSLOTS; i++) {
 		if (slots[i].toggle_held)
 			shift = 0;
+		if (slots[i].mod)
+			mods[slots[i].mod - 1] = 0;
 		slots[i] = (struct slot){0};
 	}
 	dirty = true;

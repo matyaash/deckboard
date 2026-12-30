@@ -2,6 +2,7 @@
 real key events out. Needs sway and grim. Screenshots go to build/shots."""
 import os, shutil, signal, struct, subprocess, sys, tempfile, time
 
+from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.environ.get("DECKBOARD_BIN", os.path.join(ROOT, "build/deckboard"))
 POINTER = os.path.join(ROOT, "build/test-pointer")
@@ -14,7 +15,7 @@ P = lambda n: os.path.join(T, n)
 BITS = dict(R2=0, L2=1, R1=2, L1=3, Y=4, B=5, X=6, A=7, UP=8, RIGHT=9, LEFT=10, DOWN=11, STEAM=13,
             MENU=14, L5=15, R5=16, LCLICK=17, RCLICK=18, LTOUCH=19, RTOUCH=20, L3=22, L4=41, R4=42)
 NAMES = {1: "Esc", 14: "Bksp", 15: "Tab", 28: "Enter", 29: "Ctrl", 42: "Shift", 56: "Alt", 57: "Space", 58: "Caps",
-         100: "AltGr", 103: "Up", 105: "Left", 106: "Right", 108: "Down", 125: "Meta"}
+         100: "AltGr", 103: "Up", 105: "Left", 106: "Right", 108: "Down", 125: "Meta", 87: "F11", 88: "F12", 99: "PrtSc", 102: "Home", 104: "PgUp", 107: "End", 109: "PgDn", 110: "Ins", 111: "Del", 127: "Menu", **{58 + i: f"F{i}" for i in range(1, 11)}}
 for row, first in (("1234567890-=", 2), ("qwertyuiop[]", 16), ("asdfghjkl;'`", 30), ("\\zxcvbnm,./", 43)):
     for i, ch in enumerate(row):
         NAMES[first + i] = ch
@@ -184,6 +185,47 @@ def test_trackpads():
     d.left(); d.right(*R(1230, ROW[4])); d.tap("RCLICK"); time.sleep(.1)
     check("close key", d.visible(), False)
     check("haptic ticks were sent", any(r.startswith("8f08") for r in d.reports()), True)
+    d.close()
+
+def test_modifiers_and_layer():
+    d = Desk(); d.chord(); d.shot("us-hints")
+    SMILE, GLOBE, PASTE, LEFT_KEY, RIGHT_KEY = 55, 155, 1125, 915, 1020
+    def lp(x, row, hold=0): d.left(*L(x, ROW[row])); d.down("LCLICK"); time.sleep(hold); d.up("LCLICK"); d.left()
+    def rp(x, row, hold=0): d.right(*R(x, ROW[row])); d.down("RCLICK"); time.sleep(hold); d.up("RCLICK"); d.right()
+    lp(SMILE, 4, .55); d.shot("us-ctrl")
+    ctrl = Image.open(os.path.join(SHOTS, "us-ctrl.png")).convert("RGB").crop((20, 755, 75, 798))
+    check("the key says Ctrl in blue", (0x1a, 0x9f, 0xff) in {c for _, c in ctrl.getcolors(9999)}, True)
+    check("holding the smiley types nothing yet", d.keys(), "")
+    lp(KX["q"], 1); lp(KX["q"], 1); check("and is Ctrl for one key", d.keys(), "+Ctrl q -Ctrl q")
+    lp(SMILE, 4, .55); lp(GLOBE, 4, .55); lp(KX["q"], 1); check("Ctrl and Alt add up", d.keys(), "+Ctrl +Alt q -Ctrl -Alt")
+    rp(PASTE, 4, .55); rp(KX["l"], 2); check("holding Paste is Super", d.keys(), "+Meta l -Meta")
+    lp(SMILE, 4, .55); lp(SMILE, 4); lp(KX["q"], 1); lp(KX["w"], 1); lp(SMILE, 4); lp(KX["q"], 1)
+    check("pressed again it locks, once more is off", d.keys(), "+Ctrl q w -Ctrl q")
+    d.left(*L(SMILE, ROW[4])); d.down("LCLICK"); rp(KX["l"], 2); d.up("LCLICK"); d.left(); rp(KX["l"], 2)
+    check("held together with another key it is Ctrl at once", d.keys(), "+Ctrl l -Ctrl l")
+    lp(60, 3); lp(SMILE, 4, .55); lp(KX["q"], 1); check("adds up with Shift", d.keys(), "+Ctrl +Shift q -Shift -Ctrl")
+    rp(PASTE, 4); check("a short press still pastes", d.keys(), "+Ctrl v -Ctrl")
+    lp(50, 1); check("Tab", d.keys(), "Tab"); lp(50, 1, .55); check("holding Tab is Escape", d.keys(), "Esc")
+
+    d.right(*R(KX["l"], ROW[2])); d.down("L4"); d.down("RCLICK"); d.up("L4"); d.up("RCLICK")
+    check("L4 let go before the letter still counts", d.keys(), "+Ctrl l -Ctrl")
+    d.down("L4"); d.down("RCLICK"); time.sleep(.55); d.up("RCLICK"); d.up("L4"); d.right(); k = d.keys().split()
+    check("L4 and a letter held long: no accents", (k[0], k[-1], set(k[1:-1])), ("+Ctrl", "-Ctrl", {"l"}))
+    d.down("L5"); d.tap("Y"); d.up("L5"); check("L5 is Super", d.keys(), "+Meta Space -Meta")
+    d.down("L4", "R4"); d.shot("us-grips"); d.tap("R5"); d.up("L4", "R4")
+    check("back buttons add up", d.keys(), "+Ctrl +Alt Esc -Ctrl -Alt")
+
+    lp(60, 3); rp(PASTE, 4); d.shot("us-fn"); check("Shift + Paste types nothing", d.keys(), "")
+    lp(20, 0); lp(KX["1"], 0); rp(KX["="], 0); check("Fn: Esc and F keys", d.keys(), "Esc F1 F12")
+    lp(300, 1); lp(300, 1); lp(KX["q"], 1); lp(215, 1); check("Fn: stays for Delete twice, PrtSc, Insert", d.keys(), "Del Del PrtSc Ins")
+    rp(KX["p"], 1); rp(KX["l"], 2); check("Fn: Page Up and arrow", d.keys(), "PgUp Right")
+    lp(KX["a"], 2); check("Fn: a key without a job does nothing", d.keys(), "")
+    lp(GLOBE, 4); lp(385, 0); check("Fn: a press is enough for Alt, Alt+F4", d.keys(), "+Alt F4 -Alt")
+    rp(LEFT_KEY, 4); rp(KX["l"], 2); rp(RIGHT_KEY, 4); check("Fn: Super and Menu", d.keys(), "+Meta Right -Meta Menu")
+    rp(PASTE, 4); lp(KX["1"], 0); check("Fn again leaves the layer", d.keys(), "1")
+    lp(60, 3); rp(PASTE, 4); lp(SMILE, 4); lp(SMILE, 4); check("locked Ctrl is really held", d.keys(), "+Ctrl")
+    d.tap("B"); check("closing lets it go", d.keys(), "-Ctrl")
+    d.chord(); lp(KX["1"], 0); check("and opens without the layer", d.keys(), "1")
     d.close()
 
 def test_steam_and_failures():

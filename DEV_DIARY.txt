@@ -324,3 +324,25 @@ DECISIONS
 
 STILL OPEN
 - The cause, and whether Deckboard has a part in it. Waiting for a recording.
+
+
+2026-12-30  v0.5.0  Ctrl, Alt, Super, Esc and F keys
+----------------------------------------------------
+- Reported by the user: no way to do Ctrl on the keyboard. The back buttons did it, but
+  nothing said so, and touch and gamepads had nothing.
+
+DECISIONS
+- Second meanings on existing keys, to keep Steam's look: hold the smiley for Ctrl, the
+  globe for Alt, Paste for Super, Tab for Esc. The user's idea.
+- Not on AltGr, the user's other idea: that key is missing on layouts without AltGr.
+- Shift + Paste opens a layer with the F keys and the other missing keys, also the
+  user's idea. It stays open, so Delete or F5 can be pressed repeatedly.
+- They cycle like Shift: next key, locked, off. Locked is really held down.
+- Hints for L4, R4, L5 and R5 on the keys that do the same, asked for by the user. That
+  is why Tab got Esc: the R5 hint needed a key that means Esc. No hints on gamepads.
+
+DISCOVERIES
+- The back buttons are where the Linux kernel's driver has them, but Ctrl could still
+  get lost: letters are typed on release, so letting go of L4 first, or holding the
+  letter until the accents opened, gave a plain letter. With Ctrl, Alt or Super a
+  letter is now typed at once, repeats, and has no accents.
