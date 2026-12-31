@@ -541,3 +541,35 @@ STILL OPEN
   would have to be kept from Steam, or every press counts twice.
 - Known small gap: started from the app menu while another keyboard is picked, Deckboard
   does not notice Steam's keyboard window.
+
+
+2026-12-31  v0.8.0  Closer to the same with Steam on and off
+------------------------------------------------------------
+- The user, from the Deck: with Steam running the trackpads need a much harder press to
+  click, and the cursor should be hidden everywhere, not only over the keyboard.
+- Steam's desktop layout after a reset (user's screenshot): L4 Shift, R4 Page Up, L5
+  Windows, R5 Page Down, and one switch "Enable Back Grip Buttons" for all four.
+
+DECISIONS
+- Click force: the controller also reports how hard each pad is pressed. Deckboard notes
+  the force of the pads' own clicks while Steam is off (file "click-force") and applies it
+  while Steam runs. We do not touch Steam's setting. So it needs a few clicks without
+  Steam first; until then only Steam's harder click counts.
+- Cursor: a program can hide it only above its own window. So an invisible surface covers
+  the screen for a moment, catches the cursor, and shrinks to 5 pixels right under it.
+  Taps go through everywhere else. A real mouse brings the cursor back at once.
+- Back buttons: steam_grips = 1 gives Ctrl, Alt, Super and Esc also with Steam, once the
+  user has turned them off in Steam. Off by default, or they would do both.
+
+DISCOVERIES
+- KWin looks under a resting cursor only when a surface appears, not when its input
+  region changes. So the surface is made anew to hide the cursor again after a mouse.
+- Plasma 6.7 learns of new keyboard layouts through org.kde.kconfig.notify, no longer
+  through reloadConfig. Only our test had to change.
+
+ALSO
+- Tested on Plasma 6.7 only, as decided. The installer lost its lines for older versions.
+
+STILL OPEN
+- Whether the pressure values mean the same while Steam runs. Only the Deck can tell.
+- D-pad and sticks with Steam: the user is checking.

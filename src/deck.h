@@ -17,6 +17,7 @@ struct deck_state {
 	uint64_t buttons;
 	double lx, ly, rx, ry; /* trackpads, -1..1, y up */
 	double sx, sy;         /* left stick, -1..1, y up */
+	int lp, rp;            /* how hard the trackpads are pressed */
 };
 
 int deck_open(void);

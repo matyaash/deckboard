@@ -174,6 +174,8 @@ int deck_read(int fd, struct deck_state *st)
 		st->ry = axis(d + 22);
 		st->sx = axis(d + 48);
 		st->sy = axis(d + 50);
+		st->lp = d[56] | d[57] << 8;
+		st->rp = d[58] | d[59] << 8;
 		return 1;
 	}
 }

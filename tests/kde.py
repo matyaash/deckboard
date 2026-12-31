@@ -240,12 +240,14 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         check("and shows it again", space(shot("lang-now")) == space(us))
         layouts("de", "ara", "fr", "il")
         from jeepney import new_signal
-        bus.send(new_signal(DBusAddress("/Layouts", interface="org.kde.keyboard"), "reloadConfig")); time.sleep(1)
+        def layouts_changed(): # as System Settings of Plasma 6.7 tells KWin
+            bus.send(new_signal(DBusAddress("/kxkbrc", interface="org.kde.kconfig.notify"), "ConfigChanged", "a{saay}", ({"Layout": [b"LayoutList", b"VariantList"]},))); time.sleep(1)
+        layouts_changed()
         de = shot("lang-de"); check("new layouts picked in System Settings appear at once", space(de) != space(us))
         for n in ("ara", "fr", "il"): touch(160, row(4)); shot("lang-" + n)
         check("all four reachable", active(), 3); check("still running", bool(pid()))
         layouts("us", "cz", "de", "gr", "ua", "ara")
-        bus.send(new_signal(DBusAddress("/Layouts", interface="org.kde.keyboard"), "reloadConfig")); time.sleep(1)
+        layouts_changed()
         n = []
         for i in range(7): n.append(active()); touch(160, row(4))
         check("six layouts: KDE itself only uses the first four", n, [0, 1, 2, 3, 0, 1, 2])
@@ -303,7 +305,13 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     check("B closes it and frees the trackpads", (drawn(), prop("visible"), grabbed()), (False, False, False))
     touch(300, 130); check("tapping the same field reopens it", (drawn(), grabbed()), (True, True))
     chord(); check("STEAM+X closes it", (drawn(), grabbed()), (False, False))
+    cursor = lambda: ["nil" in l for l in open(P("kwin.log"), errors="replace") if "set_cursor(" in l or "set_shape(" in l][-1]
+    clicked = lambda: open(P("app.log")).read().count("CLICK")
+    ev("m 1000 280")
     chord(); check("STEAM+X opens it", (drawn(), grabbed()), (True, True))
+    time.sleep(.5); check("the cursor hides, though it is far from the keyboard", cursor())
+    n = clicked(); ev("m 1000 310", "c"); time.sleep(.3); check("a mouse gets through to the app again", clicked() - n, 1)
+    pad(["LTOUCH"]); pad(lx=.5); pad((), ["LTOUCH"]); time.sleep(.5); check("a trackpad hides it again", cursor())
     chord(); check("and closes it", drawn(), False)
     touch(300, 130); check("tap works after that", drawn())
     height = lambda: int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0])

@@ -54,7 +54,7 @@ enum { QUIT_TIME = 1000, LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NA
 /* ---------- config ---------- */
 static struct {
 	double pad_scale;
-	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam;
+	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam, steam_grips;
 } cfg = {1.0, 2, 1, 1, 1, 0, 0, 1};
 
 /* ---------- keys ---------- */
@@ -974,6 +974,11 @@ static void controller_visible(void)
 	}
 }
 
+static void shield(bool thumb, int ms);
+static void shield_open(void);
+static void shield_close(void);
+static bool mouse_used;	/* a real mouse brought the cursor back */
+
 /* The desktop cannot see the controller while the keyboard is open. Tell it that
  * somebody is there, or it would dim the screen and go to sleep. */
 static void report_activity(void)
@@ -990,6 +995,11 @@ static void report_activity(void)
 	last = deck;
 	if (ptr_moved)
 		pointer_away();
+	if (mouse_used && !steam_running) { /* the desktop looks under a cursor at rest only when a surface appears */
+		shield_close();
+		shield_open();
+		shield(false, 300);
+	}
 	if (!bus || now < next)
 		return;
 	next = now + ACTIVITY;
@@ -1023,34 +1033,90 @@ static bool stay_away(void)
 	return steam_running && !cfg.with_steam;
 }
 
+/* The back buttons too, once the user has switched them off in Steam. */
+static bool steam_grips(void) { return cfg.steam_grips && cfg.with_steam == 1; }
+
 /* So with Steam we only listen, and only while we are open. Steam keeps the buttons;
  * its default desktop layout has A for Enter, B for Escape, Y for Space, L1 for Ctrl.
  * We use the trackpads, and L2/R2 while a thumb is on theirs. Steam moves the mouse with
  * them all the same, see the shield. STEAM + X opens Steam's keyboard, then ours goes. */
 static void hide(void);
 static void combine(void);
-static void shield(bool on);
 static bool thumbs;		/* a thumb is on a trackpad that Steam uses too */
 static int64_t thumbs_until;	/* its mouse may roll on for a moment */
+/* Steam makes the trackpads click only when pressed harder. So remember how hard a click
+ * is without Steam, and look at the pressure ourselves. */
+static struct { double press, release; bool changed; } force;
+
+static const char *force_file(void)
+{
+	static char path[256];
+	const char *home = getenv("HOME");
+	snprintf(path, sizeof path, "%s/.local/share/deckboard/click-force", home ? home : "");
+	return path;
+}
+
+static void force_learn(const struct deck_state *old, const struct deck_state *st)
+{
+	const int click[2] = {BI_LPAD_CLICK, BI_RPAD_CLICK}, p[2] = {st->lp, st->rp};
+	for (int i = 0; i < 2; i++) {
+		if (!((old->buttons ^ st->buttons) & B(click[i])) || p[i] <= 0)
+			continue;
+		/* the lightest click seen, slowly forgotten */
+		if (st->buttons & B(click[i]))
+			force.press = force.press ? fmin(force.press * 1.03, p[i]) : p[i];
+		else
+			force.release = fmax(force.release * .97, p[i]);
+		force.changed = true;
+	}
+}
+
+static void force_store(void)
+{
+	FILE *f = force.changed && force.press ? fopen(force_file(), "w") : NULL;
+	if (f) {
+		fprintf(f, "%.0f %.0f\n", force.press, force.release);
+		fclose(f);
+	}
+	force.changed = false;
+}
+
+static void force_load(void)
+{
+	FILE *f = fopen(force_file(), "r");
+	if (f) {
+		if (fscanf(f, "%lf %lf", &force.press, &force.release) != 2)
+			force.press = force.release = 0;
+		fclose(f);
+	}
+}
+
 static void thumbs_event(const struct deck_state *st)
 {
 	static uint64_t stale; /* held since before the thumb came */
+	static bool firm[2];
 	static const int pad[2][3] = {{BI_LPAD_TOUCH, BI_LPAD_CLICK, BI_L2}, {BI_RPAD_TOUCH, BI_RPAD_CLICK, BI_R2}};
-	uint64_t b = 0;
-	for (int i = 0; i < 2 && cfg.with_steam == 1 && !(st->buttons & B(BI_STEAM)); i++) {
+	const int p[2] = {st->lp, st->rp};
+	uint64_t b = 0, in = st->buttons;
+	for (int i = 0; i < 2 && cfg.with_steam == 1 && !(in & B(BI_STEAM)); i++) {
 		uint64_t press = B(pad[i][1]) | (cfg.trigger_click ? B(pad[i][2]) : 0);
-		if (!(st->buttons & B(pad[i][0])))
+		firm[i] = force.press && p[i] >= (firm[i] ? fmin(force.release, force.press * .9) : force.press);
+		if (firm[i])
+			in |= B(pad[i][1]);
+		if (!(in & B(pad[i][0])))
 			continue;
 		if (!(built_in.buttons & B(pad[i][0])))
-			stale |= st->buttons & press;
-		b |= st->buttons & (B(pad[i][0]) | press);
+			stale |= in & press;
+		b |= in & (B(pad[i][0]) | press);
 	}
-	stale &= st->buttons;
+	stale &= in;
 	built_in = *st;
 	built_in.buttons = b & ~stale;
+	if (steam_grips() && !(in & B(BI_STEAM)))
+		built_in.buttons |= in & (B(BI_L4) | B(BI_R4) | B(BI_L5) | B(BI_R5));
 	built_in.sx = built_in.sy = 0;
 	if (thumbs != !!b)
-		shield(b);
+		shield(b, 100);
 	if (b || thumbs)
 		thumbs_until = now_ms() + 500;
 	thumbs = b;
@@ -1211,7 +1277,11 @@ static void hid_lost(void)
 static void hid_drain(void)
 {
 	int r = 0;
+	struct deck_state old = built_in;
 	while (hid >= 0 && (r = deck_read(hid, &built_in)) == 1) {
+		if (visible && grabbed)
+			force_learn(&old, &built_in);
+		old = built_in;
 		combine();
 		if (deck.buttons != prev_deck.buttons && built_in.buttons & ~prev_deck.buttons)
 			show_names_of(KIND_DECK);
@@ -1393,7 +1463,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	 * other keys have their AltGr character. The top of a key is for Shift, as in Steam. */
 	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
 	double hint = y + h - 8, hint_w = w - 4;
-	if (back && cfg.grips && pad_kind == KIND_DECK && !steam_running && !(k->type == PASTE && (fn || shift))) {
+	if (back && cfg.grips && pad_kind == KIND_DECK && (!steam_running || steam_grips()) && !(k->type == PASTE && (fn || shift))) {
 		color(c, tog || hot ? fg : glyph, 1);
 		rounded(c, x + w - 18, hint - 5.5, 15, 11, 3);
 		cairo_fill(c);
@@ -1744,35 +1814,87 @@ static struct shield {
 	struct wp_viewport *viewport;
 	bool ready;
 } shields[8];
+/* It also hides the cursor, which only works right below it. So once the thumbs are gone
+ * a tiny spot stays under the cursor, until a real mouse moves: taps go through elsewhere. */
+static enum { SH_OFF, SH_ALL, SH_SPOT } sh_mode;
+static struct shield *sh_at;	/* where the cursor is */
+static double sh_x, sh_y;
+static int64_t sh_due, sh_latest;	/* when SH_ALL shrinks; 0 = not while a thumb is down */
 
-static bool is_shield(struct wl_surface *s)
+static struct shield *shield_of(struct wl_surface *s)
 {
 	for (int i = 0; s && i < 8; i++)
 		if (shields[i].surface == s)
-			return true;
-	return false;
+			return &shields[i];
+	return NULL;
 }
 
-static void shield_input(struct shield *s, bool on)
+static void shield_input(struct shield *s)
 {
-	struct wl_region *none = on ? NULL : wl_compositor_create_region(compositor);
-	wl_surface_set_input_region(s->surface, none);
-	if (none)
-		wl_region_destroy(none);
+	struct wl_region *r = sh_mode == SH_ALL ? NULL : wl_compositor_create_region(compositor);
+	if (sh_mode == SH_SPOT && s == sh_at)
+		wl_region_add(r, (int)sh_x - 2, (int)sh_y - 2, 5, 5);
+	wl_surface_set_input_region(s->surface, r);
+	if (r)
+		wl_region_destroy(r);
 	wl_surface_commit(s->surface);
 }
 
-static void shield(bool on)
+static void shield_set(int mode)
 {
+	sh_mode = mode;
 	for (int i = 0; i < 8; i++)
 		if (shields[i].ready)
-			shield_input(&shields[i], on);
+			shield_input(&shields[i]);
+}
+
+/* Cover everything: while a thumb types next to Steam, or just long enough to catch the cursor. */
+static void shield(bool thumb, int ms)
+{
+	int64_t now = now_ms();
+	sh_due = thumb ? 0 : now + ms;
+	sh_latest = now + 800;
+	mouse_used = false;
+	if (sh_mode != SH_ALL)
+		shield_set(SH_ALL);
+}
+
+static void shield_tick(int64_t now)
+{
+	if (sh_mode == SH_ALL && sh_due && now >= sh_due)
+		shield_set(sh_at ? SH_SPOT : SH_OFF);
+}
+
+static void shield_pointer(struct shield *s, double x, double y)
+{
+	if (sh_mode == SH_SPOT) {
+		if (s == sh_at && hypot(x - sh_x, y - sh_y) < 2)
+			return;
+		mouse_used = true;
+		shield_set(SH_OFF);
+	} else if (sh_mode == SH_ALL && sh_due) { /* Steam's mouse rolls on for a moment */
+		sh_due = fmin(now_ms() + 100, sh_latest);
+	}
+	sh_at = s;
+	sh_x = x;
+	sh_y = y;
+}
+
+static void shield_left(void)
+{
+	if (sh_mode == SH_SPOT) {
+		mouse_used = true;
+		shield_set(SH_OFF);
+	}
+	sh_at = NULL;
 }
 
 static void shield_destroy(struct shield *s)
 {
 	if (!s->surface)
 		return;
+	if (sh_at == s)
+		sh_at = NULL;
 	wp_viewport_destroy(s->viewport);
 	zwlr_layer_surface_v1_destroy(s->layer);
 	wl_surface_destroy(s->surface);
@@ -1789,14 +1911,14 @@ static void shield_configure(void *d, struct zwlr_layer_surface_v1 *l, uint32_t 
 	wl_surface_attach(s->surface, blank_buffer(), 0, 0);
 	wl_surface_damage_buffer(s->surface, 0, 0, 1, 1);
 	s->ready = true;
-	shield_input(s, thumbs);
+	shield_input(s);
 }
 static void shield_closed(void *d, struct zwlr_layer_surface_v1 *l) { (void)l; shield_destroy(d); }
 static const struct zwlr_layer_surface_v1_listener shield_listener = {shield_configure, shield_closed};
 
 static void shield_open(void)
 {
-	if (!steam_running || cfg.with_steam != 1 || !viewporter || !blank_buffer())
+	if ((steam_running && cfg.with_steam != 1) || !viewporter || !blank_buffer())
 		return;
 	for (int i = 0; i < 8; i++) {
 		struct shield *s = &shields[i];
@@ -1819,6 +1941,8 @@ static void shield_close(void)
 {
 	for (int i = 0; i < 8; i++)
 		shield_destroy(&shields[i]);
+	sh_mode = SH_OFF;
+	mouse_used = false;
 }
 
 /* The keyboard is on screen: take the controller. */
@@ -1873,6 +1997,7 @@ static void show(void)
 	panel_destroy(); /* one KWin chose not to show */
 	overlay_create();
 	now_visible();
+	shield(false, 300); /* after a tap KDE has hidden the cursor itself, but nobody tapped */
 }
 
 static void now_hidden(void);
@@ -1890,6 +2015,7 @@ static void now_hidden(void)
 		return;
 	visible = false;
 	shield_close();
+	force_store();
 	if (caps)
 		toggle_caps();
 	memset(mods, 0, sizeof mods);
@@ -2104,6 +2230,8 @@ static void t_down(void *d, struct wl_touch *t, uint32_t se, uint32_t ti, struct
 		   int32_t id, wl_fixed_t x, wl_fixed_t y)
 {
 	(void)d, (void)t, (void)se, (void)ti;
+	if (shield_of(sf) && !thumbs)
+		shield_set(SH_OFF);
 	if (!surface || sf != surface)
 		return;
 	for (int i = S_TOUCH; i < NSLOTS; i++)
@@ -2162,11 +2290,16 @@ static void pointer_away(void)
 	if (wl_ptr && cursor_dev && ptr_serial)
 		wl_pointer_set_cursor(wl_ptr, ptr_serial, NULL, 0, 0);
 }
+static struct shield *ptr_shield;	/* the cursor is on it */
 static void p_enter(void *d, struct wl_pointer *p, uint32_t se, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y)
 {
 	(void)d;
-	if (is_shield(sf)) /* the thumbs have their own cursors */
+	struct shield *sh = shield_of(sf);
+	if (sh) {
 		wl_pointer_set_cursor(p, se, NULL, 0, 0);
+		ptr_shield = sh;
+		shield_pointer(sh, wl_fixed_to_double(x), wl_fixed_to_double(y));
+	}
 	if (!surface || sf != surface)
 		return;
 	ptr_serial = se;
@@ -2177,6 +2310,9 @@ static void p_enter(void *d, struct wl_pointer *p, uint32_t se, struct wl_surfac
 static void p_leave(void *d, struct wl_pointer *p, uint32_t se, struct wl_surface *sf)
 {
 	(void)d, (void)p, (void)se, (void)sf;
+	if (ptr_shield)
+		shield_left();
+	ptr_shield = NULL;
 	ptr_serial = 0;
 	ptr_moved = false;
 	slots[S_POINTER] = (struct slot){0};
@@ -2186,6 +2322,10 @@ static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl
 {
 	(void)d, (void)p, (void)t;
 	double nx = wl_fixed_to_double(x), ny = wl_fixed_to_double(y);
+	if (ptr_shield) {
+		shield_pointer(ptr_shield, nx, ny);
+		return;
+	}
 	if (!surface || !ptr_serial)
 		return;
 	if (mouse_is_thumb()) { /* Steam moving the mouse, as we use the trackpad */
@@ -2208,6 +2348,10 @@ static void p_button(void *d, struct wl_pointer *p, uint32_t se, uint32_t t, uin
 {
 	(void)d, (void)p, (void)se, (void)t;
 	struct slot *s = &slots[S_POINTER];
+	if (ptr_shield && !st && sh_mode == SH_SPOT) { /* somebody clicks without moving: the next one goes through */
+		mouse_used = true;
+		shield_set(SH_OFF);
+	}
 	if (!surface || !ptr_serial || b != BTN_LEFT || (st && mouse_is_thumb()))
 		return;
 	if (st && !ptr_moved) /* clicked without moving first */
@@ -2489,6 +2633,8 @@ static void load_config(void)
 			cfg.chord = atoi(val);
 		else if (!strcmp(name, "grips"))
 			cfg.grips = atoi(val);
+		else if (!strcmp(name, "steam_grips"))
+			cfg.steam_grips = atoi(val);
 		else if (!strcmp(name, "with_steam"))
 			cfg.with_steam = atoi(val);
 		else if (!strcmp(name, "cover_panel"))
@@ -2612,6 +2758,7 @@ int main(int argc, char **argv)
 		return 0;
 
 	load_config();
+	force_load();
 	add_steam_fonts();
 	xkb = xkb_context_new(0);
 	set_keymap(xkb_keymap_new_from_names(xkb, NULL, 0));
@@ -2674,10 +2821,9 @@ int main(int argc, char **argv)
 			if (steam_running != was_running) {
 				dirty = true; /* the button hints */
 				watch_steam_keyboard(steam_running && !stay_away());
-				if (visible && steam_running)
+				shield_close();
+				if (visible)
 					shield_open();
-				else
-					shield_close();
 			}
 		}
 		bool want_hid = !steam_running && (cfg.chord || visible || show_first || releasing);
@@ -2750,6 +2896,8 @@ int main(int argc, char **argv)
 				timeout = until(slots[i].due, timeout, now);
 			timeout = until(x_due, timeout, now);
 			timeout = until(nav_due, timeout, now);
+			if (sh_mode == SH_ALL)
+				timeout = until(sh_due, timeout, now);
 			timeout = until(grab_time + 1000, timeout, now);
 		} else if (hid >= 0) {
 			/* The Deck's controller reports 250 times a second. While hidden, look
@@ -2805,6 +2953,7 @@ int main(int argc, char **argv)
 		}
 		hid_drain();
 		listen_with_steam(steam_running && visible, now_ms());
+		shield_tick(now_ms());
 		watch_mouse();
 		if (pad_news) {
 			pads_read(pads_changed);

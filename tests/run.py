@@ -59,7 +59,7 @@ class Desk:
         self.proc = subprocess.Popen([BIN, "daemon"], env=self.env, stderr=open(P("log"), "a"))
         time.sleep(.5)
         self.pos = 0
-        self.held, self.l, self.r, self.stick = set(), None, None, (0, 0)
+        self.held, self.l, self.r, self.stick, self.force = set(), None, None, (0, 0), (0, 0)
     def wait(self, f, t=5):
         end = time.time() + t
         while not f():
@@ -73,6 +73,7 @@ class Desk:
         l, r = self.l or (0, 0), self.r or (0, 0)
         d = bytes([1, 0, 9, 60]) + struct.pack("<IQ4h", 0, bits, *map(ax, l), *map(ax, r))
         d = d.ljust(48, b"\0") + struct.pack("<2h", *map(ax, self.stick))
+        d = d.ljust(56, b"\0") + struct.pack("<2H", *self.force)
         os.write(self.hid, d.ljust(64, b"\0"))
         time.sleep(settle)
     def ev(self, *events, settle=.09):
@@ -287,6 +288,48 @@ def test_steam_and_failures():
     r = subprocess.run([BIN, "daemon"], env=d.env, capture_output=True, text=True)
     check("second copy refuses", "already running" in r.stderr, True)
     d.close()
+
+def test_click_force():
+    """With Steam the pads click only when pressed harder, so the usual force is learned without it."""
+    store = P(".local/share/deckboard/click-force"); os.makedirs(os.path.dirname(store), exist_ok=True)
+    def press(d, *steps):
+        for f, click in steps:
+            d.force = (f, 0); d.held = {"LCLICK"} if click else set(); d.send()
+        d.force = (0, 0); d.held = set(); d.send()
+    d = Desk(); d.chord(); d.left(*L(KX["w"], ROW[1])); d.keys()
+    for f in (2100, 2000, 2300): press(d, (900, 0), (f, 1), (1500, 1), (1200, 0))
+    check("without Steam the pad's own click types", d.keys(), "w w w"); d.left(); d.chord()
+    lo, hi = map(int, open(store).read().split()); check("and its force is kept", (2000 <= lo <= 2100, 1100 <= hi <= 1200), (True, True))
+    d.close(); d = Desk(); open(P("steam"), "w").close(); time.sleep(2.4)
+    subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.4); d.left(*L(KX["w"], ROW[1])); d.keys()
+    press(d, (900, 0), (1700, 0)); check("with Steam a light touch types nothing", d.keys(), "")
+    press(d, (900, 0), (2200, 0), (1000, 0)); check("the usual force types, before Steam's click", d.keys(), "w")
+    press(d, (2200, 0), (5000, 1), (3000, 0), (1000, 0)); check("pressing on to Steam's click is still one", d.keys(), "w")
+    press(d, (2200, 0), (1950, 0), (2200, 0), (500, 0)); check("a wavering thumb is one press", d.keys(), "w")
+    d.left(); os.unlink(P("steam")); d.close(); os.unlink(store)
+
+def test_steam_grips():
+    d = Desk(config="steam_grips=1\n"); open(P("steam"), "w").close(); time.sleep(2.4)
+    subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.4); d.keys(); d.shot("steam-grips")
+    d.down("L4"); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.up("L4"); d.left()
+    check("steam_grips=1: L4 is Ctrl with Steam", d.keys(), "+Ctrl w -Ctrl")
+    d.tap("R5"); check("and R5 Esc", d.keys(), "Esc"); d.tap("A", "Y"); check("the rest stays Steam's", d.keys(), "")
+    os.unlink(P("steam")); d.close()
+
+def test_cursor_everywhere():
+    """The cursor is hidden by a surface right below it, which must not get in the way of anything else."""
+    env["WAYLAND_DEBUG"] = "client"; d = Desk(); del env["WAYLAND_DEBUG"]
+    ptr = subprocess.Popen([POINTER], env=env | {"WAYLAND_DISPLAY": d.env["WAYLAND_DISPLAY"]}, stdin=subprocess.PIPE, text=True); time.sleep(.6)
+    def ev(*ls):
+        for l in ls: ptr.stdin.write(l + "\n"); ptr.stdin.flush(); time.sleep(.08)
+    log = lambda: open(P("log")).read()
+    hides = lambda: sum("set_cursor(" in l and "nil" in l for l in log().splitlines())
+    clicks = lambda: sum("wl_pointer" in l and "button(" in l for l in log().splitlines())
+    ev("m 640 100"); n = hides(); d.chord(); time.sleep(.5); check("opening hides the cursor away from the keyboard", hides() > n, True)
+    c = clicks(); ev("m 700 200", "d", "u"); check("a real mouse gets it back and clicks", clicks() - c, 0)
+    n = hides(); d.left(0, 0); d.left(.5, 0); time.sleep(.5); check("a trackpad hides it again", hides() > n, True); d.left()
+    n = hides(); d.chord(); ev("m 640 120"); check("closed: nothing is hidden", hides() - n, 0)
+    ptr.stdin.close(); ptr.wait(3); d.close()
 
 def test_stuck_controller():
     """KDE is frozen while it waits for us to end, so a controller that does not answer must not matter."""

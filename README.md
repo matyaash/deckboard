@@ -32,6 +32,12 @@ Y is Space, L1 is Ctrl and R1 is Alt, so their hints are hidden. STEAM + X opens
 Deckboard stays away as long as that is on screen. `with_steam = 2` leaves the trackpads to Steam
 (touch and mouse only), `with_steam = 0` makes Deckboard step aside completely.
 
+Steam makes the trackpads click only when pressed harder. Deckboard remembers how hard you click
+without Steam and uses that, so type a few letters by clicking the pads with Steam closed first.
+
+The back buttons are Shift, Page Up, Super and Page Down with Steam. To get Ctrl, Alt, Super and Esc,
+switch off "Enable Back Grip Buttons" in Steam's desktop layout and set `steam_grips = 1`.
+
 A keyboard opened by a text field stays in that mode when you move it: at the top it lies over the
 window, and back at the bottom windows make room again. One opened with STEAM + X is always an overlay.
 

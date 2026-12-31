@@ -6,7 +6,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 base=$HOME/.local/share/deckboard
 # Versions before 0.4.1 also started at login, whatever keyboard was picked.
-auto=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/deckboard.desktop
 menu=$HOME/.local/share/applications/deckboard.desktop
 # This one lists Deckboard under System Settings > Keyboard > Virtual Keyboard.
 listing=$HOME/.local/share/applications/deckboard-virtual-keyboard.desktop
@@ -28,13 +27,10 @@ selected() { # is Deckboard the virtual keyboard picked in System Settings?
 on_kde() { case ${XDG_CURRENT_DESKTOP:-} in *KDE*) ;; *) return 1 ;; esac; }
 start() {
 	if selected && [ -n "$(vk available)" ]; then
-		# KDE runs it, so KDE restarts it: when it is picked again. Plasma up to 6.6 can
-		# also switch keyboards off ("enabled"), then there is nothing to restart.
-		if [ "$(vk enabled)" != "b false" ]; then
-			pick ""
-			for _ in {1..30}; do [ "$(vk available)" = "b false" ] && break; sleep .1; done
-			pick "$listing"
-		fi
+		# KDE runs it, so KDE restarts it: when it is picked again.
+		pick ""
+		for _ in {1..30}; do [ "$(vk available)" = "b false" ] && break; sleep .1; done
+		pick "$listing"
 	elif [ -n "${WAYLAND_DISPLAY:-}" ] && ! on_kde; then
 		setsid -f "$base/current/deckboard" daemon </dev/null >>"$base/log" 2>&1
 	fi
@@ -91,7 +87,7 @@ uninstall() {
 			echo "Please pick another virtual keyboard or None in System Settings yourself."
 	fi
 	stop
-	rm -f -- "$auto" "$menu" "$listing" "$conf"
+	rm -f -- "$menu" "$listing" "$conf"
 	rmdir -- "$(dirname "$conf")" 2>/dev/null || true
 	rm -rf -- "$base"
 	echo "Deckboard, its settings and all its versions are removed."
@@ -153,7 +149,6 @@ Exec="$base/current/deckboard" toggle
 Icon=input-keyboard-virtual
 Categories=Utility;Accessibility;
 EOF
-	rm -f -- "$auto"
 	list_in_settings
 	use "$v"
 	cleanup "$v" "$before"
@@ -166,7 +161,7 @@ EOF
 list) list ;;
 use) use "${2:?which version? see: setup.sh list}" ;;
 check) check ;;
-disable) stop; rm -f -- "$auto"; rm -f -- "$listing"; echo "Deckboard is off and will not start by itself. It is still installed. Turn on again: setup.sh enable" ;;
+disable) stop; rm -f -- "$listing"; echo "Deckboard is off and will not start by itself. It is still installed. Turn on again: setup.sh enable" ;;
 enable) list_in_settings; start; if ! on_kde || selected; then echo "Deckboard is on."; else echo "Deckboard is on the list again: System Settings > Keyboard > Virtual Keyboard."; fi ;;
 uninstall) uninstall ;;
 *) echo "usage: setup.sh [install|list|use VERSION|check|disable|enable|uninstall]"; exit 2 ;;
