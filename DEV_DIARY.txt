@@ -481,3 +481,39 @@ STILL OPEN
 - Not tried on the real Deck: whether typing by touch only feels right with Steam, and
   whether two keyboards can still meet when Steam's is open and a text field is tapped.
 - The two sizes wait for a picture of Steam's keyboard in Desktop Mode to measure.
+
+
+2026-12-31  v0.7.0  Two thumbs also while Steam runs, and room for Steam's keyboard
+-----------------------------------------------------------------------------------
+- The user tried 0.6.0: the labels are better, typing by mouse only is annoying, and
+  typing on Steam's keyboard opened ours.
+
+DISCOVERIES
+- Why ours opened: KDE repeats "a text field is active" after every letter as long as the
+  last input was touch. A tap on Steam's keyboard counts as touch.
+- Several programs can read the controller at once. So Deckboard can listen to the
+  trackpads without taking them from Steam. What gets in the way is that Steam also moves
+  and clicks the mouse with them.
+- Steam's keyboard is an X11 window of "steamwebhelper", called "Steam Input On-screen
+  Keyboard". The title is translated. Known from github.com/www622846/deck-input-lift,
+  which was tested on a real Deck with KWin 6.7.3, like the user's.
+
+DECISIONS
+- A small KWin script tells Deckboard when Steam's keyboard is on screen, only while Steam
+  runs. Known by its title, or by its shape: a wide Steam window that takes no focus.
+  Until it closes, ours stays away, and it does not come back by itself afterwards.
+- With Steam, both trackpads type, clicked or with L2 / R2. While a thumb is down, an
+  invisible layer over the screen (the "shield") catches Steam's mouse. Without a thumb it
+  lets everything through.
+- All other buttons stay with Steam, otherwise a press would count twice. By default its
+  desktop layout has A Enter, B Escape, Y Space, L1 Ctrl, R1 Alt, X Steam's keyboard.
+- Deckboard only sends vibration to the controller then, nothing else.
+- with_steam: 1 = this, 2 = touch and mouse only, 0 = step aside.
+
+ALSO FIXED
+- A mouse click outside the keyboard could type the key the pointer was last over.
+
+STILL OPEN
+- Nothing of this has met a real Steam. To see on the Deck: whether the pointer stays out
+  of the way, whether the vibration of both programs together feels wrong, and whether
+  Steam's keyboard is recognised in the user's language.

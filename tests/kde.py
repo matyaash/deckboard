@@ -1,9 +1,9 @@
 """Deckboard as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
-Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages]
+Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages | --steam]
   --switch=deck,plasma,maliit,none  change the keyboard at random for a minute and look for freezes
   --switch=plasma --quit            ask one keyboard to end while KWin is frozen (PLASMA_KEYBOARD: which build)
 Needs kwin_wayland 6, systemsettings, qml6, kwriteconfig6, busctl, python3-jeepney, python3-pil, sway and grim."""
-import threading, os, signal, struct, subprocess, sys, tempfile, time
+import glob, re, threading, os, signal, struct, subprocess, sys, tempfile, time
 from jeepney import DBusAddress, new_method_call
 from jeepney.io.blocking import open_dbus_connection
 from PIL import Image
@@ -52,7 +52,7 @@ def pid():
     try: p = int(open(P("deckboard.pid")).read()); return p if open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[0] != "Z" else 0
     except (OSError, ValueError): return 0
 def parent(p): return int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
-BITS = dict(B=5, X=6, A=7, STEAM=13, MENU=14, LTOUCH=19)
+BITS = dict(B=5, X=6, A=7, STEAM=13, MENU=14, LTOUCH=19, LCLICK=17)
 held = set()
 def pad(down=(), up=(), lx=0):
     held.update(down); held.difference_update(up)
@@ -73,6 +73,25 @@ def layouts(*names):
     open(P(".config/kxkbrc"), "w").write(f"[Layout]\nUse=true\nLayoutList={','.join(names)}\nVariantList={',' * (len(names) - 1)}\n")
 if LANGUAGES: layouts("us", "cz", "gr", "ua")
 
+# As Valve sets up the window of Steam's keyboard, plus a place that leaves the text field free
+os.makedirs(P(".config"), exist_ok=True)
+open(P(".config/kwinrulesrc"), "w").write("""[General]
+count=1
+rules=1
+[1]
+Description=Steam keyboard
+above=true
+aboverule=2
+acceptfocus=false
+acceptfocusrule=2
+position=0,440
+positionrule=2
+noborder=true
+noborderrule=2
+wmclass=steamwebhelper
+wmclasscomplete=true
+wmclassmatch=2
+""")
 # KWin runs as a window of a headless sway, whose screen we can photograph.
 open(P("sway.conf"), "w").write("output HEADLESS-1 mode 1280x800\ndefault_border none\n")
 sway = subprocess.Popen(["sway", "-c", P("sway.conf")], env=dict(env, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1"),
@@ -81,7 +100,7 @@ socks = lambda: [f for f in os.listdir(T) if f.startswith("wayland-") and not f.
 assert until(socks, 10), open(P("sway.log")).read()
 outer = socks()[0]
 kwin = subprocess.Popen([os.environ.get("KWIN", "kwin_wayland"), "--wayland-display", P(outer), "--width", "1280", "--height", "800",
-                         "--socket", "wl-k"], env=env, stdout=subprocess.DEVNULL, stderr=open(P("kwin.log"), "w"))
+                         "--socket", "wl-k", "--xwayland"], env=env, stdout=subprocess.DEVNULL, stderr=open(P("kwin.log"), "w"))
 assert until(lambda: os.path.exists(P("wl-k")), 15), open(P("kwin.log")).read()
 env.update(WAYLAND_DISPLAY="wl-k", XDG_CURRENT_DESKTOP="KDE", QT_QPA_PLATFORM="wayland")
 try:
@@ -120,6 +139,7 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
  component F: Rectangle { property alias t: i; width: 600; height: 60; x: 100; color: "white"
   TextInput { id: i; anchors.fill: parent; font.pixelSize: 30; activeFocusOnTab: true
    onTextChanged: console.warn("TEXT " + parent.y + " " + text) } }
+ MouseArea { anchors.fill: parent; onClicked: console.warn("CLICK") }
  F { y: 100 } F { y: 700 } }""")
     def start():
         a = subprocess.Popen(["qml6", P("a.qml")], env=env, stderr=open(P("app.log"), "w")); time.sleep(2.5); return a
@@ -230,6 +250,37 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         for i in range(7): n.append(active()); touch(160, row(4))
         check("six layouts: KDE itself only uses the first four", n, [0, 1, 2, 3, 0, 1, 2])
         print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
+    if "--steam" in sys.argv:
+        height = lambda: int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0])
+        touch(1000, 400); touch(300, 130); low = height()
+        open(P("steam"), "w").close(); time.sleep(.6); check("Steam starts: it stays, without the controls", (drawn(), grabbed()), (True, False))
+        chord(); check("STEAM+X closes it for Steam's keyboard", drawn(), False)
+        touch(300, 130); check("Steam running: a tap opens it, windows make room", (drawn(), grabbed(), height()), (True, False, low))
+        clicks = lambda: open(P("app.log")).read().count("CLICK")
+        sent = lambda: open(P("reports")).read().split(); n = len(sent()); ev("m 1000 250"); c = clicks()
+        pad(["LTOUCH"], lx=-.5); ev("m 1000 300", "c"); pad(["LCLICK"]); pad((), ["LCLICK"]); time.sleep(.3)
+        check("a trackpad types next to Steam", len(keys()), 1); check("Steam's own click does not get through", clicks() - c, 0)
+        check("only vibration is sent", {r[:2] for r in sent()[n:]}, {"8f"})
+        pad((), ["LTOUCH"]); time.sleep(.6); ev("m 1000 310", "c"); time.sleep(.3); check("without a thumb a click does", clicks() - c, 1); check("and it stays open", drawn())
+        chord(); check("closed again", drawn(), False); os.read(hid, 65536)
+        # Steam's keyboard: typing on it by touch makes KDE ask for ours after every letter
+        def x11(): # Steam's keyboard is an X11 window. KWin starts X11 when the first one comes.
+            n = next(f for f in glob.glob("/tmp/.X*-lock") if open(f).read().strip() == str(kwin.pid))
+            return dict(env, DISPLAY=":" + re.search(r"X(\d+)-", n)[1], XAUTHORITY=(glob.glob(P("xauth_*")) or [""])[0])
+        steam_opens = lambda: subprocess.Popen(["xmessage", "-name", "steamwebhelper", "-title", title, "-geometry", "1280x330+0+440", "-bg", "#112233", "keys"], env=x11(), stderr=subprocess.DEVNULL)
+        for title, how in (("Steam Input On-screen Keyboard", "by its title"), ("Klavesnice Steam", "by its shape, whatever the language")):
+            skb = steam_opens()
+            if not until(lambda: "shows its keyboard" in open(P("deckboard.state")).read()): # what KWin makes of it
+                subprocess.run("busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | sed 's/\\\\n/\\n/g' | grep -i -A3 steam", shell=True, env=env)
+            time.sleep(.5); touch(300, 130); check(f"Steam's keyboard is seen {how}: ours stays away", drawn(), False)
+            for i in range(3): touch(640, 600); ev("k 34"); time.sleep(.2)
+            check("typing on it does not open ours", drawn(), False); shot("kde-steam-keyboard")
+            skb.terminate(); skb.wait(); time.sleep(.6); check("closing it does not open ours", drawn(), False)
+            touch(300, 130); check("the next tap does", drawn())
+            skb = steam_opens(); check("Steam's opens: ours goes", until(lambda: open(P("deckboard.state")).read().startswith("hidden")))
+            skb.terminate(); skb.wait(); time.sleep(.5)
+        os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", (drawn(), until(grabbed)), (True, True))
+        print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
     check("nothing shown yet", (drawn(), prop("visible")), (False, False))
     ev("m 300 130", "c"); time.sleep(.6)
     check("a mouse click in a field does not open it", (drawn(), grabbed()), (False, False))
@@ -273,11 +324,6 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     app = start(); chord(); check("overlay opens at the top", top()); tap("MENU"); time.sleep(.3)
     check("overlay stays an overlay when moved down", (top(), drawn(), height()), (False, True, full)); chord()
     touch(300, 130)
-    open(P("steam"), "w").close(); time.sleep(.6); check("Steam starts: it stays, without the controls", (drawn(), grabbed()), (True, False))
-    chord(); check("STEAM+X closes it for Steam's keyboard", drawn(), False)
-    touch(300, 130); check("Steam running: a tap opens it, windows make room", (drawn(), grabbed(), height()), (True, False, low))
-    chord(); check("closed again", drawn(), False)
-    os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", (drawn(), until(grabbed)), (True, True))
     # KDE 6.6+: X on a gamepad makes KWin ask for the keyboard like this
     kde_x = lambda: subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "forceActivate"], env=env, check=True)
     tap("B"); time.sleep(.3); check("B closes it", drawn(), False)

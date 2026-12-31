@@ -234,16 +234,29 @@ def test_modifiers_and_layer():
 
 def test_steam_and_failures():
     fds = lambda: [os.readlink(f"/proc/{d.proc.pid}/fd/{f}") for f in os.listdir(f"/proc/{d.proc.pid}/fd")]
-    d = Desk(); d.chord(); d.shot("us"); d.down("L4"); d.keys()
+    env["WAYLAND_DEBUG"] = "client"; d = Desk(); del env["WAYLAND_DEBUG"]; d.chord(); d.shot("us"); d.down("L4"); d.keys()
     open(P("steam"), "w").close(); time.sleep(.5); d.shot("with-steam")
     check("starting Steam leaves the keyboard open", d.visible(), True)
     check("but lets go of Ctrl", d.keys(), "-Ctrl")
     n = len(d.reports()); check("and hands the controls back", d.reports()[-1], "8e00")
-    d.held = set(); d.send(); d.tap("A", "Y", "R2"); d.left(0, 0); d.tap("LCLICK"); d.left(); time.sleep(1.2)
-    check("the controls type nothing then", (d.keys(), len(d.reports()) - n), ("", 0))
-    ptr = subprocess.Popen([POINTER], env=env | {"WAYLAND_DISPLAY": d.env["WAYLAND_DISPLAY"]}, stdin=subprocess.PIPE, text=True); time.sleep(.2)
+    d.held = set(); d.send(); d.tap("A", "Y", "R2", "L2", "B", "L3"); d.down("L4"); d.up("L4")
+    check("the buttons are Steam's then", (d.keys(), d.visible()), ("", True))
+    d.left(*L(KX["w"], ROW[1])); d.right(*R(KX["l"], ROW[2])); d.shot("with-steam-thumbs")
+    d.tap("LCLICK"); d.tap("R2"); d.tap("L2"); d.tap("Y", "A"); check("the trackpads type, clicked or with L2 and R2", d.keys(), "w l w")
+    check("nothing but vibration is sent", set(r[:2] for r in d.reports()[n:]), {"8f"})
+    d.down("STEAM"); d.tap("LCLICK"); d.up("STEAM"); check("not with STEAM held", d.keys(), "")
+    d.left(); d.right(); d.down("L2"); d.left(*L(KX["w"], ROW[1])); d.up("L2"); check("L2 held since before does not count", d.keys(), ""); d.left()
+    ptr = subprocess.Popen([POINTER], env=env | {"WAYLAND_DISPLAY": d.env["WAYLAND_DISPLAY"]}, stdin=subprocess.PIPE, text=True); time.sleep(.6)
     for l in (f"m {KX['a']} {800 - 239 + ROW[2]}", "d", "u"): ptr.stdin.write(l + "\n"); ptr.stdin.flush(); time.sleep(.08)
-    check("a click does", d.keys(), "a"); ptr.stdin.close(); ptr.wait(3)
+    check("a click types", d.keys(), "a")
+    def ev(*ls):
+        for l in ls: ptr.stdin.write(l + "\n"); ptr.stdin.flush(); time.sleep(.08)
+    clicks = lambda: sum("wl_pointer" in l and "button(" in l for l in open(P("log")))
+    # Steam goes on moving the mouse with the trackpads
+    d.left(*L(KX["w"], ROW[1])); c = clicks(); ev(f"m {KX['a']} {800 - 239 + ROW[2]}", "d", "u"); check("the thumb's own mouse types nothing", d.keys(), "")
+    ev("m 640 100", "d", "u"); check("and does not click what is below", clicks() - c, 4)
+    d.left(); c = clicks(); time.sleep(.6); ev("m 640 110", "d", "u"); check("without a thumb clicks go through", (clicks() - c, d.keys()), (0, ""))
+    ptr.stdin.close(); ptr.wait(3)
     d.chord(); check("STEAM+X closes it, as Steam's opens", d.visible(), False)
     d.chord(); check("and does not open it again", d.visible(), False)
     check("closed: the controller is left alone", P("hid") in fds(), False)
@@ -252,6 +265,10 @@ def test_steam_and_failures():
     n = len(d.reports()); os.unlink(P("steam")); time.sleep(2.4)
     check("Steam exits: it takes the controls again", (d.visible(), "8100" in d.reports()[n:]), (True, True))
     d.held = set(); d.send(); d.keys(); d.tap("Y"); check("and they type", d.keys(), "Space"); d.close()
+
+    d = Desk(config="with_steam=2\n"); d.chord(); open(P("steam"), "w").close(); time.sleep(.5); n = len(d.reports())
+    d.left(0, 0); d.tap("LCLICK"); d.left(); check("with_steam=2: touch and mouse only", (d.visible(), d.keys(), len(d.reports()) - n), (True, "", 0))
+    d.chord(); check("STEAM+X still closes it", d.visible(), False); os.unlink(P("steam")); d.close()
 
     d = Desk(config="with_steam=0\n"); d.chord(); d.down("L4"); d.keys()
     open(P("steam"), "w").close(); time.sleep(.5)

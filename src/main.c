@@ -122,7 +122,7 @@ static struct slot slots[NSLOTS];
 static struct key *focus = &keys[33]; /* 'g', as in Steam */
 
 /* ---------- state ---------- */
-static bool visible, steam_running, dirty, running = true;
+static bool visible, steam_running, steam_keyboard, dirty, running = true;
 static int hid = -1, typer = -1;
 static struct deck_state deck, prev_deck;	/* the Deck's controls and gamepads together */
 static struct deck_state built_in;		/* the Deck's alone */
@@ -641,15 +641,18 @@ static void flash(struct key *k)
 
 static int slot_id(const struct slot *s) { return s - slots; }
 
+static int listener = -1;	/* the controller while Steam has it */
+static int buzzer(void) { return hid >= 0 ? hid : listener; }
+
 static void press_haptic(const struct slot *s)
 {
 	int i = slot_id(s);
-	if (!cfg.haptics || hid < 0 || i == S_POINTER)
+	if (!cfg.haptics || buzzer() < 0 || i == S_POINTER)
 		return;
 	if (i != S_LEFT)
-		deck_haptic(hid, true, 300 * cfg.haptics);
+		deck_haptic(buzzer(), true, 300 * cfg.haptics);
 	if (i != S_RIGHT)
-		deck_haptic(hid, false, 300 * cfg.haptics);
+		deck_haptic(buzzer(), false, 300 * cfg.haptics);
 }
 
 static void slot_clear(struct slot *s)
@@ -804,13 +807,13 @@ static void slot_move(struct slot *s, double x, double y)
 		}
 		sel = sel < 0 ? 0 : sel >= s->nvar ? s->nvar - 1 : sel;
 		if (sel != s->sel && pad && cfg.haptics)
-			deck_haptic(hid, id == S_RIGHT, 150 * cfg.haptics);
+			deck_haptic(buzzer(), id == S_RIGHT, 150 * cfg.haptics);
 		s->sel = sel;
 		return;
 	}
 	struct key *k = key_at(x, y);
 	if (k != s->hover && pad && cfg.haptics)
-		deck_haptic(hid, id == S_RIGHT, 150 * cfg.haptics);
+		deck_haptic(buzzer(), id == S_RIGHT, 150 * cfg.haptics);
 	s->hover = k;
 }
 
@@ -1020,35 +1023,68 @@ static bool stay_away(void)
 	return steam_running && !cfg.with_steam;
 }
 
-/* So with Steam we only listen, and only while we are open: STEAM + X opens Steam's
- * keyboard, then ours goes. */
-static int listener = -1;
+/* So with Steam we only listen, and only while we are open. Steam keeps the buttons;
+ * its default desktop layout has A for Enter, B for Escape, Y for Space, L1 for Ctrl.
+ * We use the trackpads, and L2/R2 while a thumb is on theirs. Steam moves the mouse with
+ * them all the same, see the shield. STEAM + X opens Steam's keyboard, then ours goes. */
 static void hide(void);
-static void listen_for_steam(bool on, int64_t now)
+static void combine(void);
+static void shield(bool on);
+static bool thumbs;		/* a thumb is on a trackpad that Steam uses too */
+static int64_t thumbs_until;	/* its mouse may roll on for a moment */
+static void thumbs_event(const struct deck_state *st)
+{
+	static uint64_t stale; /* held since before the thumb came */
+	static const int pad[2][3] = {{BI_LPAD_TOUCH, BI_LPAD_CLICK, BI_L2}, {BI_RPAD_TOUCH, BI_RPAD_CLICK, BI_R2}};
+	uint64_t b = 0;
+	for (int i = 0; i < 2 && cfg.with_steam == 1 && !(st->buttons & B(BI_STEAM)); i++) {
+		uint64_t press = B(pad[i][1]) | (cfg.trigger_click ? B(pad[i][2]) : 0);
+		if (!(st->buttons & B(pad[i][0])))
+			continue;
+		if (!(built_in.buttons & B(pad[i][0])))
+			stale |= st->buttons & press;
+		b |= st->buttons & (B(pad[i][0]) | press);
+	}
+	stale &= st->buttons;
+	built_in = *st;
+	built_in.buttons = b & ~stale;
+	built_in.sx = built_in.sy = 0;
+	if (thumbs != !!b)
+		shield(b);
+	if (b || thumbs)
+		thumbs_until = now_ms() + 500;
+	thumbs = b;
+	combine();
+	controller_event();
+}
+static bool mouse_is_thumb(void) { return thumbs || now_ms() < thumbs_until; }
+
+static void listen_with_steam(bool on, int64_t now)
 {
 	static int64_t next;
-	static struct deck_state st;
 	static uint64_t before;
+	struct deck_state st;
+	int r = 0;
 	if (on && listener < 0 && now >= next) {
 		next = now + 2000;
 		listener = deck_open();
+		if (listener >= 0)
+			next = 0;
 		before = ~0ull;
-	} else if (!on && listener >= 0) {
-		close(listener);
-		listener = -1;
 	}
-	int r = 0;
-	while (listener >= 0 && (r = deck_read(listener, &st)) == 1) {
+	while (on && listener >= 0 && (r = deck_read(listener, &st)) == 1) {
 		bool x = st.buttons & ~before & B(BI_X);
 		before = st.buttons;
-		if (x && st.buttons & B(BI_STEAM)) {
+		if (x && st.buttons & B(BI_STEAM))
 			hide();
-			return;
-		}
+		if (!visible)
+			break;
+		thumbs_event(&st);
 	}
-	if (r < 0) {
+	if (listener >= 0 && (r < 0 || !on || !visible)) {
 		close(listener);
 		listener = -1;
+		thumbs_event(&(struct deck_state){0});
 	}
 }
 
@@ -1100,7 +1136,7 @@ static void watch_mouse(void)
 static void write_state(void)
 {
 	static int last = -1;
-	int now = (visible ? 1 : releasing ? 2 : 0) + 4 * (revived + left_off);
+	int now = (visible ? 1 : releasing ? 2 : 0) + 4 * (steam_running + steam_keyboard) + 16 * (revived + left_off);
 	if (now == last)
 		return;
 	last = now;
@@ -1109,8 +1145,9 @@ static void write_state(void)
 	snprintf(path, sizeof path, "%s/deckboard.state", dir ? dir : "/tmp");
 	FILE *f = dir ? fopen(path, "w") : NULL;
 	if (f) {
-		fprintf(f, "%s %llx, revived %d, left off %d, last taken by %s\n", visible ? "open" : releasing ? "closing" : "hidden",
-			(unsigned long long)(deck.buttons & PRESSED), revived, left_off, taken_by);
+		fprintf(f, "%s %llx, revived %d, left off %d, last taken by %s%s%s\n", visible ? "open" : releasing ? "closing" : "hidden",
+			(unsigned long long)(deck.buttons & PRESSED), revived, left_off, taken_by,
+			steam_running ? ", Steam runs" : "", steam_keyboard ? " and shows its keyboard" : "");
 		fclose(f);
 	}
 }
@@ -1683,10 +1720,112 @@ static void panel_destroy(void)
 	panel = NULL, panel_surface = NULL, panel_cb = NULL;
 }
 
+static struct wl_buffer *blank_buffer(void)
+{
+	static struct wl_buffer *blank;
+	if (!blank) {
+		int fd = memfd_create("deckboard", MFD_CLOEXEC);
+		if (fd < 0 || ftruncate(fd, 4) < 0)
+			return NULL;
+		struct wl_shm_pool *p = wl_shm_create_pool(shm, fd, 4);
+		blank = wl_shm_pool_create_buffer(p, 0, 1, 1, 4, WL_SHM_FORMAT_ARGB8888);
+		wl_shm_pool_destroy(p);
+		close(fd);
+	}
+	return blank;
+}
+
+/* The shield: invisible, over the whole screen. While a thumb types on a trackpad, Steam
+ * still moves and clicks the mouse with it. The shield catches that, so nothing below is
+ * clicked. Without a thumb it lets everything through. */
+static struct shield {
+	struct wl_surface *surface;
+	struct zwlr_layer_surface_v1 *layer;
+	struct wp_viewport *viewport;
+	bool ready;
+} shields[8];
+
+static bool is_shield(struct wl_surface *s)
+{
+	for (int i = 0; s && i < 8; i++)
+		if (shields[i].surface == s)
+			return true;
+	return false;
+}
+
+static void shield_input(struct shield *s, bool on)
+{
+	struct wl_region *none = on ? NULL : wl_compositor_create_region(compositor);
+	wl_surface_set_input_region(s->surface, none);
+	if (none)
+		wl_region_destroy(none);
+	wl_surface_commit(s->surface);
+}
+
+static void shield(bool on)
+{
+	for (int i = 0; i < 8; i++)
+		if (shields[i].ready)
+			shield_input(&shields[i], on);
+}
+
+static void shield_destroy(struct shield *s)
+{
+	if (!s->surface)
+		return;
+	wp_viewport_destroy(s->viewport);
+	zwlr_layer_surface_v1_destroy(s->layer);
+	wl_surface_destroy(s->surface);
+	*s = (struct shield){0};
+}
+
+static void shield_configure(void *d, struct zwlr_layer_surface_v1 *l, uint32_t serial, uint32_t w, uint32_t h)
+{
+	struct shield *s = d;
+	zwlr_layer_surface_v1_ack_configure(l, serial);
+	if (!w || !h)
+		return;
+	wp_viewport_set_destination(s->viewport, w, h);
+	wl_surface_attach(s->surface, blank_buffer(), 0, 0);
+	wl_surface_damage_buffer(s->surface, 0, 0, 1, 1);
+	s->ready = true;
+	shield_input(s, thumbs);
+}
+static void shield_closed(void *d, struct zwlr_layer_surface_v1 *l) { (void)l; shield_destroy(d); }
+static const struct zwlr_layer_surface_v1_listener shield_listener = {shield_configure, shield_closed};
+
+static void shield_open(void)
+{
+	if (!steam_running || cfg.with_steam != 1 || !viewporter || !blank_buffer())
+		return;
+	for (int i = 0; i < 8; i++) {
+		struct shield *s = &shields[i];
+		if (!outputs[i].wl || s->surface)
+			continue;
+		s->surface = wl_compositor_create_surface(compositor);
+		s->viewport = wp_viewporter_get_viewport(viewporter, s->surface);
+		s->layer = zwlr_layer_shell_v1_get_layer_surface(layer_shell, s->surface, outputs[i].wl,
+								ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "deckboard-shield");
+		zwlr_layer_surface_v1_add_listener(s->layer, &shield_listener, s);
+		zwlr_layer_surface_v1_set_anchor(s->layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+						 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+		zwlr_layer_surface_v1_set_exclusive_zone(s->layer, -1);
+		zwlr_layer_surface_v1_set_keyboard_interactivity(s->layer, 0);
+		wl_surface_commit(s->surface);
+	}
+}
+
+static void shield_close(void)
+{
+	for (int i = 0; i < 8; i++)
+		shield_destroy(&shields[i]);
+}
+
 /* The keyboard is on screen: take the controller. */
 static void now_visible(void)
 {
 	visible = true;
+	shield_open();
 	shown_at = now_ms();
 	focus = &keys[33];
 	ignore_buttons = deck.buttons;
@@ -1729,7 +1868,7 @@ static void overlay_create(void)
 /* Open as an overlay: works anywhere, with or without a text field. */
 static void show(void)
 {
-	if (visible || stay_away())
+	if (visible || stay_away() || steam_keyboard)
 		return;
 	panel_destroy(); /* one KWin chose not to show */
 	overlay_create();
@@ -1750,6 +1889,7 @@ static void now_hidden(void)
 	if (!visible)
 		return;
 	visible = false;
+	shield_close();
 	if (caps)
 		toggle_caps();
 	memset(mods, 0, sizeof mods);
@@ -1790,16 +1930,9 @@ static void panel_fill(void)
 /* Leave KWin's panel empty: windows get their space back, but it stays open. */
 static void panel_park(void)
 {
-	static struct wl_buffer *blank;
-	if (!blank) {
-		int fd = memfd_create("deckboard", MFD_CLOEXEC);
-		if (fd < 0 || ftruncate(fd, 4) < 0)
-			return;
-		struct wl_shm_pool *p = wl_shm_create_pool(shm, fd, 4);
-		blank = wl_shm_pool_create_buffer(p, 0, 1, 1, 4, WL_SHM_FORMAT_ARGB8888);
-		wl_shm_pool_destroy(p);
-		close(fd);
-	}
+	struct wl_buffer *blank = blank_buffer();
+	if (!blank)
+		return;
 	struct wl_region *r = wl_compositor_create_region(compositor);
 	wl_surface_set_input_region(panel_surface, r);
 	wl_region_destroy(r);
@@ -1841,7 +1974,7 @@ static int visible_reply(sd_bus_message *m, void *no, sd_bus_error *e)
 		return 0;
 	if (sd_bus_message_is_method_error(m, NULL) || sd_bus_message_read(m, "v", "b", &on) < 0)
 		on = true; /* cannot tell, but it was drawn */
-	if (on && !visible && !stay_away())
+	if (on && !visible && !stay_away() && !steam_keyboard)
 		panel_shown();
 	if (on && im_ctx)
 		field_gone = 0;
@@ -1882,7 +2015,7 @@ static const struct wl_callback_listener panel_cb_listener = {panel_drawn};
 static void field_ready(void)
 {
 	field_gone = 0;
-	if (surface || panel || stay_away())
+	if (surface || panel || stay_away() || steam_keyboard)
 		return;
 	struct output *o = outputs;
 	while (o < outputs + sizeof outputs / sizeof *outputs && !o->wl)
@@ -2031,7 +2164,9 @@ static void pointer_away(void)
 }
 static void p_enter(void *d, struct wl_pointer *p, uint32_t se, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y)
 {
-	(void)d, (void)p;
+	(void)d;
+	if (is_shield(sf)) /* the thumbs have their own cursors */
+		wl_pointer_set_cursor(p, se, NULL, 0, 0);
 	if (!surface || sf != surface)
 		return;
 	ptr_serial = se;
@@ -2053,6 +2188,11 @@ static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl
 	double nx = wl_fixed_to_double(x), ny = wl_fixed_to_double(y);
 	if (!surface || !ptr_serial)
 		return;
+	if (mouse_is_thumb()) { /* Steam moving the mouse, as we use the trackpad */
+		ptr_x = nx;
+		ptr_y = ny;
+		return;
+	}
 	if (!ptr_moved) {
 		if (hypot(nx - ptr_x, ny - ptr_y) < 2)
 			return;
@@ -2068,7 +2208,7 @@ static void p_button(void *d, struct wl_pointer *p, uint32_t se, uint32_t t, uin
 {
 	(void)d, (void)p, (void)se, (void)t;
 	struct slot *s = &slots[S_POINTER];
-	if (!surface || b != BTN_LEFT)
+	if (!surface || !ptr_serial || b != BTN_LEFT || (st && mouse_is_thumb()))
 		return;
 	if (st && !ptr_moved) /* clicked without moving first */
 		slot_move(s, ptr_x - panel_x, ptr_y);
@@ -2198,6 +2338,85 @@ static void global_gone(void *d, struct wl_registry *r, uint32_t name)
 		}
 }
 static const struct wl_registry_listener registry_listener = {global_add, global_gone};
+
+/* ================= Steam's own keyboard ================= */
+
+/* KWin tells us when Steam's keyboard is on screen: then ours stays away. KDE would ask
+ * for ours after every letter typed on it by touch. The title is translated, so a wide
+ * Steam window that does not take the focus counts as well. */
+static const char watch_script[] =
+	"(function () {\n"
+	"  var seen = [], last = null;\n"
+	"  function keyboard(w) {\n"
+	"    if (!/steam/i.test(w.resourceClass + ' ' + w.resourceName)) return false;\n"
+	"    var t = String(w.caption);\n"
+	"    if (/^(Steam Input On-screen Keyboard|Steam Keyboard)$/.test(t)) return true;\n"
+	"    var g = w.frameGeometry, s = w.output && w.output.geometry;\n"
+	"    return w.wantsInput === false && s && g.width >= s.width * .6 && g.height >= 150 && g.height <= s.height * .7;\n"
+	"  }\n"
+	"  function look() {\n"
+	"    var on = seen.some(function (w) { return !w.deleted && !w.minimized && !w.hidden && keyboard(w); });\n"
+	"    if (on !== last) callDBus('%s', '/org/deckboard', 'org.deckboard', 'SteamKeyboard', on);\n"
+	"    last = on;\n"
+	"  }\n"
+	"  function add(w) {\n"
+	"    seen.push(w);\n"
+	"    [w.captionChanged, w.minimizedChanged, w.hiddenChanged, w.frameGeometryChanged].forEach(\n"
+	"      function (s) { if (s) s.connect(look); });\n"
+	"    look();\n"
+	"  }\n"
+	"  workspace.windowAdded.connect(add);\n"
+	"  workspace.windowRemoved.connect(function (w) { seen = seen.filter(function (o) { return o !== w; }); look(); });\n"
+	"  workspace.stackingOrder.forEach(add);\n"
+	"})();\n";
+
+static int steam_keyboard_is(sd_bus_message *m, void *d, sd_bus_error *e)
+{
+	(void)d, (void)e;
+	int on = 0;
+	if (sd_bus_message_read(m, "b", &on) < 0)
+		return -EINVAL;
+	steam_keyboard = on && steam_running;
+	if (steam_keyboard && (visible || panel))
+		hide();
+	return sd_bus_reply_method_return(m, NULL);
+}
+static const sd_bus_vtable watch_vtable[] = {
+	SD_BUS_VTABLE_START(0),
+	SD_BUS_METHOD("SteamKeyboard", "b", NULL, steam_keyboard_is, SD_BUS_VTABLE_UNPRIVILEGED),
+	SD_BUS_VTABLE_END};
+
+static int no_answer(sd_bus_message *m, void *d, sd_bus_error *e) { (void)m, (void)d, (void)e; return 0; }
+
+static void watch_steam_keyboard(bool on)
+{
+	static char name[48];
+	static int number;
+	const char *us, *dir = getenv("XDG_RUNTIME_DIR");
+	steam_keyboard = false;
+	if (!bus)
+		return;
+#define KWIN_SCRIPTS(...) sd_bus_call_method_async(bus, NULL, "org.kde.KWin", "/Scripting", \
+		"org.kde.kwin.Scripting", __VA_ARGS__)
+	if (*name)
+		KWIN_SCRIPTS("unloadScript", no_answer, NULL, "s", name);
+	*name = 0;
+	if (on && dir && im) { /* only KDE's own keyboard is opened by typing */
+		if (!number++)
+			sd_bus_add_object_vtable(bus, NULL, "/org/deckboard", "org.deckboard", watch_vtable, NULL);
+		char path[256];
+		snprintf(path, sizeof path, "%s/deckboard-watch.js", dir);
+		FILE *f = sd_bus_get_unique_name(bus, &us) >= 0 ? fopen(path, "w") : NULL;
+		if (f) {
+			fprintf(f, watch_script, us);
+			fclose(f);
+			snprintf(name, sizeof name, "deckboard-%d-%d", getpid(), number);
+			KWIN_SCRIPTS("loadScript", no_answer, NULL, "ss", path, name);
+			KWIN_SCRIPTS("start", no_answer, NULL, "");
+		}
+	}
+	sd_bus_flush(bus);
+}
 
 /* ================= environment ================= */
 
@@ -2452,7 +2671,14 @@ int main(int argc, char **argv)
 				releasing = false;
 				hid_lost();
 			}
-			dirty |= steam_running != was_running; /* the button hints */
+			if (steam_running != was_running) {
+				dirty = true; /* the button hints */
+				watch_steam_keyboard(steam_running && !stay_away());
+				if (visible && steam_running)
+					shield_open();
+				else
+					shield_close();
+			}
 		}
 		bool want_hid = !steam_running && (cfg.chord || visible || show_first || releasing);
 		if (want_hid && hid < 0 && now >= hid_check) {
@@ -2530,8 +2756,6 @@ int main(int argc, char **argv)
 			 * at the queue 20 times a second instead; nothing is lost. */
 			timeout = timeout < 50 ? timeout : 50;
 		}
-		if (steam_running && visible) /* listener: 20 times a second is enough */
-			timeout = timeout >= 0 && timeout < 50 ? timeout : 50;
 		if (releasing)
 			timeout = until(release_time + 1, timeout, now);
 		/* A gamepad's stick can report all the time during a game. While hidden,
@@ -2540,7 +2764,7 @@ int main(int argc, char **argv)
 		if (!look)
 			timeout = until(pads_next, timeout, now);
 		struct pollfd p[6 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {sfd, POLLIN, 0},
-				     {visible ? hid : -1, POLLIN, 0}, {visible && !test_mode ? typer : -1, POLLIN, 0},
+				     {visible ? buzzer() : -1, POLLIN, 0}, {visible && !test_mode ? typer : -1, POLLIN, 0},
 				     {bus ? sd_bus_get_fd(bus) : -1, bus ? sd_bus_get_events(bus) : 0, 0},
 				     {quit_pipe[0], POLLIN, 0}};
 		if (bus && sd_bus_get_events(bus) < 0) { /* connection lost */
@@ -2580,7 +2804,7 @@ int main(int argc, char **argv)
 			}
 		}
 		hid_drain();
-		listen_for_steam(steam_running && visible, now_ms());
+		listen_with_steam(steam_running && visible, now_ms());
 		watch_mouse();
 		if (pad_news) {
 			pads_read(pads_changed);
@@ -2588,6 +2812,8 @@ int main(int argc, char **argv)
 		}
 	}
 	hide();
+	if (steam_running)
+		watch_steam_keyboard(false);
 	wl_display_flush(display);
 	if (hid >= 0 && grabbed)
 		release_and_go();
