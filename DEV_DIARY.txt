@@ -573,3 +573,14 @@ ALSO
 STILL OPEN
 - Whether the pressure values mean the same while Steam runs. Only the Deck can tell.
 - D-pad and sticks with Steam: the user is checking.
+
+
+2026-12-31  The sticks with Steam running
+-----------------------------------------
+- From the user's Deck: the left stick sends arrow keys, the right stick moves the mouse.
+  So with Steam the left stick moves the text cursor, without Steam our highlight.
+- If Deckboard also moved its highlight with it, both would happen at once. As with the
+  back buttons, that needs the stick switched off in Steam's desktop layout first.
+- PROPOSED, not decided: leave the sticks to Steam. Both trackpads type there, and arrow
+  keys are useful for correcting text.
+- D-pad with Steam: not reported yet.
