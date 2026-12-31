@@ -399,3 +399,13 @@ STILL OPEN
 - Not proven on the real Deck. The first of the 3 freezes began before the recorder saw
   System Settings. The recorder now names the programs that have the controller open.
 - Only the right trackpad is watched, as the left one only scrolls. Both come back.
+
+
+2026-12-31  The first freeze in the recording, explained
+--------------------------------------------------------
+- The user: the first freeze comes when System Settings opens. That closes the open point
+  of v0.5.2: SDL switches the mouse off once at its start, before Settings answers others.
+- The times fit. The trackpads came back at 01:04:02, :22 and :42, 20 seconds apart, as
+  often as SDL switches them off while Settings is open.
+- Why it probably goes unnoticed: with Steam running, Steam moves the pointer itself, so
+  the Deck's own mouse is not needed. Without Steam it is all there is. Not tried.
