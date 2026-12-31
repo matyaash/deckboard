@@ -460,3 +460,24 @@ STILL OPEN
 - Size: ours is smaller than Steam's on the real Deck, and the user finds that practical.
   Maybe two sizes, compact (ours) and standard (Steam's). Our 44 px keys are what Steam's
   files say, so Steam probably enlarges them; the real size has to be measured.
+
+
+2026-12-31  v0.6.0  Clearer key labels, and available while Steam runs
+----------------------------------------------------------------------
+DECISIONS
+- The main legend of a key does not move for our additions (the user). The smiley and the
+  globe are back in the middle, as in Steam. What holding does ("Ctrl") and its back button
+  ("L4") belong together: both small, bottom right. The top is only for Shift, so Paste has
+  "Fn" there. The hints Steam has itself (L2, R2, L3, X, Y) keep their size.
+- While Steam runs, KDE and the app menu can still open Deckboard. The controls stay with
+  Steam, as two programs would fight over them: touch and mouse pointer only, no button
+  hints. If Steam starts while the keyboard is open, it stays open and lets go of them.
+- STEAM + X is then Steam's keyboard. Deckboard closes on it, so there are not two. For
+  that it listens to the controller while it is open, without sending anything.
+- This is a trial. with_steam = 0 in the settings brings back the old way, without going
+  back a version.
+
+STILL OPEN
+- Not tried on the real Deck: whether typing by touch only feels right with Steam, and
+  whether two keyboards can still meet when Steam's is open and a text field is tapped.
+- The two sizes wait for a picture of Steam's keyboard in Desktop Mode to measure.

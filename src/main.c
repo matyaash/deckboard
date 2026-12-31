@@ -54,8 +54,8 @@ enum { QUIT_TIME = 1000, LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NA
 /* ---------- config ---------- */
 static struct {
 	double pad_scale;
-	int haptics, trigger_click, chord, grips, top, cover_panel;
-} cfg = {1.0, 2, 1, 1, 1, 0, 0};
+	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam;
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, 1};
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
@@ -1013,6 +1013,45 @@ static void controller_event(void)
 	prev_deck = deck;
 }
 
+/* While Steam runs the controls are Steam's, and STEAM + X is its own keyboard. Ours
+ * still works by touch and mouse when KDE opens it, unless with_steam is 0. */
+static bool stay_away(void)
+{
+	return steam_running && !cfg.with_steam;
+}
+
+/* So with Steam we only listen, and only while we are open: STEAM + X opens Steam's
+ * keyboard, then ours goes. */
+static int listener = -1;
+static void hide(void);
+static void listen_for_steam(bool on, int64_t now)
+{
+	static int64_t next;
+	static struct deck_state st;
+	static uint64_t before;
+	if (on && listener < 0 && now >= next) {
+		next = now + 2000;
+		listener = deck_open();
+		before = ~0ull;
+	} else if (!on && listener >= 0) {
+		close(listener);
+		listener = -1;
+	}
+	int r = 0;
+	while (listener >= 0 && (r = deck_read(listener, &st)) == 1) {
+		bool x = st.buttons & ~before & B(BI_X);
+		before = st.buttons;
+		if (x && st.buttons & B(BI_STEAM)) {
+			hide();
+			return;
+		}
+	}
+	if (r < 0) {
+		close(listener);
+		listener = -1;
+	}
+}
+
 /* Real buttons. The Deck also reports thumbs that merely rest on a trackpad or a stick. */
 #define PRESSED ((B(BI_LPAD_TOUCH) - 1) | B(BI_L3) | B(BI_R3) | B(BI_L4) | B(BI_R4) | B(BI_QAM))
 
@@ -1188,6 +1227,8 @@ static void rounded(cairo_t *c, double x, double y, double w, double h, double r
 /* Button hint: filled badge with the letter cut out in the key's colour. */
 static void badge(cairo_t *c, const char *s, double x, double cy, uint32_t fg, uint32_t bg)
 {
+	if (steam_running)
+		return; /* the buttons do not reach us */
 	bool wide = g_utf8_strlen(s, -1) > 1;
 	double w = wide ? 23 : 17, h = wide ? 15 : 17;
 	color(c, fg, 1);
@@ -1311,9 +1352,18 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	bool r_free = !slots[S_RIGHT].active || !cfg.trigger_click;
 	double low = y + h - 14, bl = y + h - 12;
 	/* the back buttons, on the keys that do the same */
+	/* What holding a key does, and the back button for the same: small, bottom right, where
+	 * other keys have their AltGr character. The top of a key is for Shift, as in Steam. */
 	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
-	if (back && cfg.grips && pad_kind == KIND_DECK)
-		badge(c, back, x + w - 29, bl, tog || hot ? fg : glyph, bg);
+	double hint = y + h - 8, hint_w = w - 4;
+	if (back && cfg.grips && pad_kind == KIND_DECK && !steam_running && !(k->type == PASTE && (fn || shift))) {
+		color(c, tog || hot ? fg : glyph, 1);
+		rounded(c, x + w - 18, hint - 5.5, 15, 11, 3);
+		cairo_fill(c);
+		color(c, bg, 1);
+		text(c, back, 8, PANGO_WEIGHT_BOLD, x + w - 18, 15, .5, hint);
+		hint_w = w - 21;
+	}
 	color(c, fg, 1);
 	if (m >= 0 && (is_mod(k) || grip_on)) {
 		text(c, mod_name[m], 12, weight, x, w, .5, cy);
@@ -1321,7 +1371,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	}
 	if ((m >= 0 && !(k->type == PASTE && (fn || shift))) || (k->type == TAB && !fn)) { /* when held */
 		color(c, fg, .45);
-		text(c, m >= 0 ? mod_name[m] : "Esc", 11, weight, x + 8, w - 16, m >= 0 ? .5 : 0, y + 8);
+		text(c, m >= 0 ? mod_name[m] : "Esc", 9, weight, x, hint_w, 1, hint);
 		color(c, fg, 1);
 	}
 	switch (k->type) {
@@ -1388,13 +1438,17 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		text(c, "AltGr", 12, weight, x, w, .5, cy);
 		break;
 	case PASTE:
-		text(c, fn || shift ? "Fn" : "Paste", 12, weight, x, w, .5, fn || shift ? cy : cy + 6);
+		text(c, fn || shift ? "Fn" : "Paste", 12, weight, x, w, .5, fn || shift ? cy : cy + 5);
+		if (!fn && !shift) {
+			color(c, fg, .45);
+			text(c, "Fn", 11, weight, x, w, .5, y + 8);
+		}
 		break;
 	case EMOJI:
-		icon_emoji(c, cx, cy + 6);
+		icon_emoji(c, cx, cy);
 		break;
 	case GLOBE:
-		icon_globe(c, cx, cy + 6);
+		icon_globe(c, cx, cy);
 		break;
 	case ARROW_LEFT: case ARROW_RIGHT: {
 		if (fn) {
@@ -1675,7 +1729,7 @@ static void overlay_create(void)
 /* Open as an overlay: works anywhere, with or without a text field. */
 static void show(void)
 {
-	if (visible || steam_running)
+	if (visible || stay_away())
 		return;
 	panel_destroy(); /* one KWin chose not to show */
 	overlay_create();
@@ -1787,7 +1841,7 @@ static int visible_reply(sd_bus_message *m, void *no, sd_bus_error *e)
 		return 0;
 	if (sd_bus_message_is_method_error(m, NULL) || sd_bus_message_read(m, "v", "b", &on) < 0)
 		on = true; /* cannot tell, but it was drawn */
-	if (on && !visible && !steam_running)
+	if (on && !visible && !stay_away())
 		panel_shown();
 	if (on && im_ctx)
 		field_gone = 0;
@@ -1828,7 +1882,7 @@ static const struct wl_callback_listener panel_cb_listener = {panel_drawn};
 static void field_ready(void)
 {
 	field_gone = 0;
-	if (surface || panel || steam_running)
+	if (surface || panel || stay_away())
 		return;
 	struct output *o = outputs;
 	while (o < outputs + sizeof outputs / sizeof *outputs && !o->wl)
@@ -2216,6 +2270,8 @@ static void load_config(void)
 			cfg.chord = atoi(val);
 		else if (!strcmp(name, "grips"))
 			cfg.grips = atoi(val);
+		else if (!strcmp(name, "with_steam"))
+			cfg.with_steam = atoi(val);
 		else if (!strcmp(name, "cover_panel"))
 			cfg.cover_panel = atoi(val);
 		else
@@ -2386,15 +2442,17 @@ int main(int argc, char **argv)
 		int64_t now = now_ms();
 		if (now >= steam_check) {
 			steam_check = now + (test_mode ? 200 : 2000);
+			bool was_running = steam_running;
 			steam_running = find_steam();
-			if (steam_running && (surface || panel || hid >= 0 || pads_count())) {
-				/* Steam has its own keyboard and wants the controller. */
-				hide();
+			if (steam_running && !was_running) { /* it wants the controller */
+				if (stay_away())
+					hide();
 				if (hid >= 0 && grabbed)
 					deck_release(hid);
 				releasing = false;
 				hid_lost();
 			}
+			dirty |= steam_running != was_running; /* the button hints */
 		}
 		bool want_hid = !steam_running && (cfg.chord || visible || show_first || releasing);
 		if (want_hid && hid < 0 && now >= hid_check) {
@@ -2472,6 +2530,8 @@ int main(int argc, char **argv)
 			 * at the queue 20 times a second instead; nothing is lost. */
 			timeout = timeout < 50 ? timeout : 50;
 		}
+		if (steam_running && visible) /* listener: 20 times a second is enough */
+			timeout = timeout >= 0 && timeout < 50 ? timeout : 50;
 		if (releasing)
 			timeout = until(release_time + 1, timeout, now);
 		/* A gamepad's stick can report all the time during a game. While hidden,
@@ -2520,6 +2580,7 @@ int main(int argc, char **argv)
 			}
 		}
 		hid_drain();
+		listen_for_steam(steam_running && visible, now_ms());
 		watch_mouse();
 		if (pad_news) {
 			pads_read(pads_changed);

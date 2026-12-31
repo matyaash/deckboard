@@ -1,8 +1,8 @@
 # Deckboard
 
-An on-screen keyboard for the Steam Deck's Desktop Mode that works **while Steam is closed**.
-It has the layout, colours and controls of Steam's own keyboard. While Steam is running it steps
-aside completely, so STEAM + X always gives you a keyboard: Steam's or this one.
+An on-screen keyboard for the Steam Deck's Desktop Mode that works **without Steam**.
+It has the layout, colours and controls of Steam's own keyboard. STEAM + X always gives you a
+keyboard: Steam's while Steam is running, otherwise this one.
 
 It is a small native program written from scratch. It contains no Valve code or artwork. If Steam is
 installed, its font is loaded from your own Steam folder.
@@ -24,8 +24,11 @@ Deckboard is listed under **System Settings > Keyboard > Virtual Keyboard**. Pic
 - STEAM + X still opens it anywhere, also without a text field.
 
 If you pick another keyboard or "None", Deckboard is off, STEAM + X included. Only starting it from the
-app menu still shows it, until you close it. While Steam runs, Deckboard stays
-away in this mode too.
+app menu still shows it, until you close it.
+
+While Steam runs, a tap on a text field still opens Deckboard. The trackpads and buttons are Steam's
+then, so type by touch or with the mouse pointer; the button hints are hidden. STEAM + X opens Steam's
+keyboard and closes this one. With `with_steam = 0` Deckboard steps aside completely instead.
 
 A keyboard opened by a text field stays in that mode when you move it: at the top it lies over the
 window, and back at the bottom windows make room again. One opened with STEAM + X is always an overlay.

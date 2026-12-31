@@ -122,7 +122,7 @@ check() {
 		pgrep -r D,R,S -u "$(id -u)" -x deckboard >/dev/null || { echo "PROBLEM: Deckboard is not running. Last messages:"; tail -n 5 "$base/log" 2>/dev/null || true; ok=0; }
 	fi
 	if selected; then echo "Deckboard is the virtual keyboard selected in System Settings."; fi
-	pgrep -x steam >/dev/null && echo "Note: Steam is running, so Deckboard stays out of the way until you exit it."
+	pgrep -x steam >/dev/null && echo "Note: Steam is running, so STEAM + X opens Steam's keyboard. Deckboard opens when you tap a text field."
 	[ $ok = 1 ] && echo "All checks passed."
 	return 0
 }

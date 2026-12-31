@@ -233,16 +233,37 @@ def test_modifiers_and_layer():
     d.close()
 
 def test_steam_and_failures():
-    d = Desk(); d.chord(); d.down("L4"); d.keys()
+    fds = lambda: [os.readlink(f"/proc/{d.proc.pid}/fd/{f}") for f in os.listdir(f"/proc/{d.proc.pid}/fd")]
+    d = Desk(); d.chord(); d.shot("us"); d.down("L4"); d.keys()
+    open(P("steam"), "w").close(); time.sleep(.5); d.shot("with-steam")
+    check("starting Steam leaves the keyboard open", d.visible(), True)
+    check("but lets go of Ctrl", d.keys(), "-Ctrl")
+    n = len(d.reports()); check("and hands the controls back", d.reports()[-1], "8e00")
+    d.held = set(); d.send(); d.tap("A", "Y", "R2"); d.left(0, 0); d.tap("LCLICK"); d.left(); time.sleep(1.2)
+    check("the controls type nothing then", (d.keys(), len(d.reports()) - n), ("", 0))
+    ptr = subprocess.Popen([POINTER], env=env | {"WAYLAND_DISPLAY": d.env["WAYLAND_DISPLAY"]}, stdin=subprocess.PIPE, text=True); time.sleep(.2)
+    for l in (f"m {KX['a']} {800 - 239 + ROW[2]}", "d", "u"): ptr.stdin.write(l + "\n"); ptr.stdin.flush(); time.sleep(.08)
+    check("a click does", d.keys(), "a"); ptr.stdin.close(); ptr.wait(3)
+    d.chord(); check("STEAM+X closes it, as Steam's opens", d.visible(), False)
+    d.chord(); check("and does not open it again", d.visible(), False)
+    check("closed: the controller is left alone", P("hid") in fds(), False)
+    os.read(d.hid, 65536) # a real controller does not store what nobody reads
+    subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.3); check("the app menu opens it", d.visible(), True)
+    n = len(d.reports()); os.unlink(P("steam")); time.sleep(2.4)
+    check("Steam exits: it takes the controls again", (d.visible(), "8100" in d.reports()[n:]), (True, True))
+    d.held = set(); d.send(); d.keys(); d.tap("Y"); check("and they type", d.keys(), "Space"); d.close()
+
+    d = Desk(config="with_steam=0\n"); d.chord(); d.down("L4"); d.keys()
     open(P("steam"), "w").close(); time.sleep(.5)
     check("starting Steam closes the keyboard", d.visible(), False)
     check("held Ctrl is let go", d.keys(), "-Ctrl")
     check("controller handed back", d.reports()[-1], "8e00")
     d.held = set(); subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.2)
     check("does not open while Steam runs", d.visible(), False)
-    fl = [os.readlink(f"/proc/{d.proc.pid}/fd/{f}") for f in os.listdir(f"/proc/{d.proc.pid}/fd")]
-    check("controller closed while Steam runs", P("hid") in fl, False)
+    check("controller closed while Steam runs", P("hid") in fds(), False)
     os.unlink(P("steam")); time.sleep(2.4); d.chord()
+    end = time.time() + 3 # a busy machine takes its time to draw
+    while not d.visible() and time.time() < end: time.sleep(.1)
     check("works again after Steam exits", d.visible(), True)
     subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.2)
     check("toggle command closes", d.visible(), False)
