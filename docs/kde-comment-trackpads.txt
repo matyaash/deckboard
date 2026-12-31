@@ -21,7 +21,6 @@ keep repeating that while the controller is open:
 Evidence from a Deck (log attached): during a freeze the controller still reports the thumb, but its
 mouse interface sends nothing. The pointer came back at 01:04:02, 01:04:22 and 01:04:42.
 Switching lizard mode back on as soon as this happens cuts the freeze to a tiny hitch.
-Video: https://www.youtube.com/watch?v=ErEryfzpCAc
 
 Possible fixes (untested):
 
