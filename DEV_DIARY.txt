@@ -528,3 +528,16 @@ STILL OPEN
   needs no X11 code either.
 - From the next version on: test on the Plasma that SteamOS has (6.7 now) and newer, not
   on 6.4 any more, and drop the few lines that are only there for older versions.
+
+
+2026-12-31  Scope, and a review of Steam on and off
+---------------------------------------------------
+- SCOPE (the user): KDE Plasma, up to date. Xbox and PlayStation controllers matter. What
+  works on other desktops may stay, but gets no time: the user cannot test it.
+- REVIEW, from the code: with Steam off, everything works with every kind of input. With
+  Steam on, the Deck's trackpads, touch and mouse type, but an Xbox or PlayStation
+  controller does nothing in Deckboard: it is left to Steam entirely.
+- STILL OPEN: whether such a controller should also type while Steam runs. Its buttons
+  would have to be kept from Steam, or every press counts twice.
+- Known small gap: started from the app menu while another keyboard is picked, Deckboard
+  does not notice Steam's keyboard window.
