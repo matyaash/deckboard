@@ -438,3 +438,25 @@ STILL OPEN
 - To check: deckboard.state said "last taken by -", so at the last rescue Deckboard saw no
   program with the controller open. Fine if Settings was just closed. If it was open, then
   Deckboard cannot see who has it, and would not notice a game either.
+
+
+2026-12-31  Feedback after using 0.5.2 (discussed, not built yet)
+-----------------------------------------------------------------
+DECISIONS (by the user)
+- AltGr differs from Steam's keyboard and stays as it is: the user finds ours better. Its
+  characters are shown small in the bottom right corner of each key; one press is for the
+  next key, a second locks it, a third turns it off. Do not "correct" it towards Steam.
+- The keyboard should stay available while Steam runs, opened by KDE. STEAM + X is then
+  Steam's own keyboard. This replaces "only when Steam is off" from the first scope.
+- The grey label at the top of a key means Shift, as in Steam. In 0.5.0 it wrongly also
+  showed what holding the key does. Paste gets "Fn" there, as Shift + Paste is Fn.
+
+IDEA
+- What holding does goes small and grey to the bottom right, next to the back button that
+  does the same: "Ctrl L4". The corner is where AltGr characters are, but these keys have
+  none.
+
+STILL OPEN
+- Size: ours is smaller than Steam's on the real Deck, and the user finds that practical.
+  Maybe two sizes, compact (ours) and standard (Steam's). Our 44 px keys are what Steam's
+  files say, so Steam probably enlarges them; the real size has to be measured.
