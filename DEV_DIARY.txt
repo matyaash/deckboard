@@ -517,3 +517,14 @@ STILL OPEN
 - Nothing of this has met a real Steam. To see on the Deck: whether the pointer stays out
   of the way, whether the vibration of both programs together feels wrong, and whether
   Steam's keyboard is recognised in the user's language.
+
+
+2026-12-31  Only up-to-date systems, and no X11
+-----------------------------------------------
+- DECISION (the user): a small and simple program is worth more than support for older
+  systems. The target is an up-to-date Steam Deck, then CachyOS. Both use Wayland.
+- Deckboard never supported X11 sessions and has no code for them. Only Steam's own
+  keyboard window is X11, inside the Wayland desktop. KWin tells us about it, so that
+  needs no X11 code either.
+- From the next version on: test on the Plasma that SteamOS has (6.7 now) and newer, not
+  on 6.4 any more, and drop the few lines that are only there for older versions.
