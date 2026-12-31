@@ -61,6 +61,13 @@ def watch(who, name, path, iface, prop):
 def deckboard():
     try: return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "deckboard.state")).read().strip()
     except OSError: return "not running, or older than 0.5.1"
+def holders(pad):  # programs that have the controller open
+    found = set()
+    for fd in glob.glob("/proc/[0-9]*/fd/*"):
+        try:
+            if os.readlink(fd) == pad and fd.split("/")[2] != str(os.getpid()): found.add(open(f"/proc/{fd.split('/')[2]}/comm").read().strip())
+        except OSError: pass
+    return ", ".join(sorted(found)) or "nobody"
 def nodes():  # the Deck's controller, and the mouse it pretends to be
     if "FREEZE_TEST" in os.environ: return os.environ["FREEZE_TEST"].split(",")
     pad = mouse = None
@@ -77,12 +84,12 @@ def trackpad():
     pad, mouse = nodes()
     try: fds = [os.open(n, os.O_RDONLY | os.O_NONBLOCK) for n in (pad, mouse)]
     except (OSError, TypeError) as e: say("Cannot watch the trackpads:", e if pad else "no Steam Deck controls found"); return
-    say("Watching the trackpads too."); moved = 0; last = since = None; told = False
+    say("Watching the trackpads too."); moved = 0; last = first = since = None; told = False
     while True:
         ready = select.select(fds, [], [], 1)[0]; now = time.time(); report = None
         try:
             if fds[1] in ready:
-                os.read(fds[1], 4096); moved = 0; since = None
+                os.read(fds[1], 4096); first = since = None
                 if told: froze.append(("trackpads", now - told)); say(f"    The trackpads are back after {now - told:.1f} s. Deckboard: {deckboard()}")
                 told = False
             if fds[0] in ready: report = os.read(fds[0], 64)
@@ -90,13 +97,13 @@ def trackpad():
         if not report or len(report) < 60 or report[2] != 9: continue
         buttons, = struct.unpack_from("<Q", report, 8); x, y = struct.unpack_from("<hh", report, 20)
         if not buttons >> 20 & 1: last = None; continue
-        if last: moved += abs(x - last[0]) + abs(y - last[1])
-        last = x, y; since = since or now
-        if not told and now - since > .7 and moved > 12000:
+        if not last: first = since = None
+        last = x, y; first = first or last; since = since or now; moved = abs(x - first[0]) + abs(y - first[1])
+        if not told and now - since > .7 and moved > 6000:
             state = deckboard()
-            if state.startswith("open"): moved = 0; since = None; continue  # then they move the keyboard's cursors
+            if state.startswith("open"): first = since = None; continue  # then they move the keyboard's cursors
             told = since
-            say(f"FREEZE: the right trackpad is used but the mouse does not move. Deckboard: {state}; buttons and touch: {buttons:x}")
+            say(f"FREEZE: the right trackpad is used but the mouse does not move. Deckboard: {state}; buttons and touch: {buttons:x}; the controller is open in: {holders(pad)}")
 
 for tool in ("busctl", "dbus-monitor", "pgrep"):
     if not shutil.which(tool): sys.exit(f"needs {tool}")

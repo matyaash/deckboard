@@ -370,3 +370,32 @@ STILL OPEN
 - Whether that was the only cause on the real Deck; the user guessed 5 seconds, not 3.
   tools/freeze-log.py now watches the right trackpad too, and Deckboard writes who has
   the trackpads to $XDG_RUNTIME_DIR/deckboard.state for it.
+
+
+2026-12-31  v0.5.2  Trackpads that freeze while System Settings is open
+-----------------------------------------------------------------------
+- A recording from the real Deck: the trackpads stopped 3 times in a minute, for 5, 10
+  and 11 seconds, while Deckboard was hidden and held nothing back. So the cause fixed in
+  0.5.1 was real, but not the main one.
+
+DISCOVERIES
+- System Settings looks for game controllers as soon as it opens, on whatever page: its
+  Game Controller module asks the SDL library. SDL switches the trackpads' mouse off, and
+  again after every 200 looks. Settings looks every 0.1 seconds, so every 20 seconds.
+  SDL leaves it to the Deck to switch the mouse on again. In the recording two freezes
+  began 21 seconds apart, and lasted about 10. Read in the sources of KDE 6.7.3 and SDL.
+- That is KDE and SDL; it should happen without Deckboard too. Not tried.
+
+DECISIONS
+- Deckboard has the controller open anyway while it waits, so it helps: a thumb that moves
+  on the right trackpad for 0.2 seconds without moving the mouse means that it is off, and
+  Deckboard switches it on again. At most once a second.
+- Not when another program than System Settings has the controller open for writing: a
+  game wants the mouse off.
+- Not by telling SDL to ignore the Deck (SDL_JOYSTICK_HIDAPI_STEAMDECK=0): that would
+  change every game on the desktop.
+
+STILL OPEN
+- Not proven on the real Deck. The first of the 3 freezes began before the recorder saw
+  System Settings. The recorder now names the programs that have the controller open.
+- Only the right trackpad is watched, as the left one only scrolls. Both come back.

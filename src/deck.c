@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 enum {
@@ -39,8 +41,9 @@ static void send_report(int fd, const uint8_t *data, size_t n)
 }
 
 /* The Deck exposes several hidraw nodes; the real controller is the one with
- * a vendor-defined usage page (report descriptor starts 06 xx ff). */
-static bool is_controller(int n)
+ * a vendor-defined usage page (report descriptor starts 06 xx ff). Another is the
+ * mouse it pretends to be (05 01 09 02). */
+static bool is_node(int n, bool mouse)
 {
 	char path[96], text[512];
 	snprintf(path, sizeof path, "/sys/class/hidraw/hidraw%d/device/uevent", n);
@@ -56,10 +59,10 @@ static bool is_controller(int n)
 	f = fopen(path, "r");
 	if (!f)
 		return false;
-	uint8_t d[3] = {0};
-	len = fread(d, 1, 3, f);
+	uint8_t d[4] = {0};
+	len = fread(d, 1, 4, f);
 	fclose(f);
-	return len == 3 && d[0] == 0x06 && d[2] == 0xff;
+	return len == 4 && (mouse ? !memcmp(d, "\x05\x01\x09\x02", 4) : d[0] == 0x06 && d[2] == 0xff);
 }
 
 int deck_open(void)
@@ -68,7 +71,7 @@ int deck_open(void)
 	if (test)
 		return open(test, O_RDWR | O_NONBLOCK | O_CLOEXEC);
 	for (int i = 0; i < 64; i++) {
-		if (!is_controller(i))
+		if (!is_node(i, false))
 			continue;
 		char path[32];
 		snprintf(path, sizeof path, "/dev/hidraw%d", i);
@@ -81,6 +84,69 @@ int deck_open(void)
 		told = true;
 	}
 	return -1;
+}
+
+int deck_open_mouse(void)
+{
+	const char *test = getenv("DECKBOARD_TEST_MOUSE");
+	if (test || getenv("DECKBOARD_TEST_HID"))
+		return test ? open(test, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
+	for (int i = 0; i < 64; i++) {
+		char path[32];
+		snprintf(path, sizeof path, "/dev/hidraw%d", i);
+		if (is_node(i, true))
+			return open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	}
+	return -1;
+}
+
+bool deck_in_use(int fd, char *who, size_t n)
+{
+	const char *test = getenv("DECKBOARD_TEST_IGNORE");
+	int ignore = test ? atoi(test) : 0;
+	struct stat us, st;
+	bool used = false;
+	DIR *proc = fstat(fd, &us) == 0 ? opendir("/proc") : NULL;
+	who[0] = 0;
+	for (struct dirent *e; proc && !used && (e = readdir(proc));) {
+		int pid = atoi(e->d_name);
+		if (pid <= 0 || pid == getpid() || pid == ignore)
+			continue;
+		char path[320], name[32] = "";
+		snprintf(path, sizeof path, "/proc/%d/comm", pid);
+		FILE *f = fopen(path, "r");
+		if (f) {
+			if (fgets(name, sizeof name, f))
+				name[strcspn(name, "\n")] = 0;
+			fclose(f);
+		}
+		snprintf(path, sizeof path, "/proc/%d/fd", pid);
+		DIR *fds = opendir(path);
+		for (struct dirent *d; fds && (d = readdir(fds));) {
+			snprintf(path, sizeof path, "/proc/%d/fd/%s", pid, d->d_name);
+			if (stat(path, &st) < 0 || st.st_dev != us.st_dev || st.st_ino != us.st_ino)
+				continue;
+			/* who only reads cannot have switched anything off */
+			unsigned flags = 0;
+			snprintf(path, sizeof path, "/proc/%d/fdinfo/%s", pid, d->d_name);
+			if ((f = fopen(path, "r"))) {
+				if (fscanf(f, "pos: %*s flags: %o", &flags) != 1)
+					flags = O_RDWR;
+				fclose(f);
+			}
+			if ((flags & O_ACCMODE) == O_RDONLY)
+				continue;
+			snprintf(who, n, "%s", name);
+			/* System Settings only wants to know whether there is a controller. */
+			used = strcmp(name, "systemsettings") && strcmp(name, "kcmshell6");
+			break;
+		}
+		if (fds)
+			closedir(fds);
+	}
+	if (proc)
+		closedir(proc);
+	return used;
 }
 
 static double axis(const uint8_t *p)

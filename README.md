@@ -122,6 +122,8 @@ install the older download.
 - No Chinese/Japanese/Korean word input, no colour themes yet.
 - While Deckboard waits in the background it holds the controller, so games started without Steam do
   not see the Deck's gamepad. Set `steam_x = 0` (and open it from the menu) or use `setup.sh disable`.
+- System Settings switches the trackpads off for 5 to 10 seconds at a time while it is open (it looks
+  for game controllers). While Deckboard waits it notices that and switches them on again.
 
 ## Dev diary
 

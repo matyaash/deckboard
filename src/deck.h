@@ -1,6 +1,7 @@
 /* Steam Deck built-in controller, read through hidraw. */
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Bit positions in the 64-bit button field (see drivers/hid/hid-steam.c). */
@@ -18,7 +19,11 @@ struct deck_state {
 	double sx, sy;         /* left stick, -1..1, y up */
 };
 
-int deck_open(void);                 /* fd, or -1 */
+int deck_open(void);
+/* The mouse that the trackpads are while nobody has switched that off. */
+int deck_open_mouse(void);
+/* Does another program, a game say, use the controller? who: its name, also for harmless ones. */
+bool deck_in_use(int fd, char *who, size_t n);                 /* fd, or -1 */
 int deck_read(int fd, struct deck_state *st); /* 1 = state, 0 = nothing more, -1 = gone */
 void deck_grab(int fd);              /* stop the built-in mouse/keyboard emulation; repeat ~1/s */
 void deck_release(int fd);           /* give the built-in emulation back */

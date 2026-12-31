@@ -22,7 +22,8 @@ for row, first in (("1234567890-=", 2), ("qwertyuiop[]", 16), ("asdfghjkl;'`", 3
 
 env = dict(os.environ, XDG_RUNTIME_DIR=T, HOME=T, XDG_CONFIG_HOME=P("cfg"), WLR_BACKENDS="headless",
            WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman", DECKBOARD_TEST_HID=P("hid"),
-           DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"), DECKBOARD_TEST_STEAM=P("steam"))
+           DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"), DECKBOARD_TEST_STEAM=P("steam"),
+           DECKBOARD_TEST_MOUSE=P("mouse"), DECKBOARD_TEST_IGNORE=str(os.getpid()))
 fails = 0
 
 def check(name, got, want):
@@ -33,12 +34,12 @@ def check(name, got, want):
 
 class Desk:
     def __init__(self, layout="us", size="1280x800", scale="1", config="", group=None, variant="", pad=None):
-        for n in ("keys", "reports", "steam", "hid"):
+        for n in ("keys", "reports", "steam", "hid", "mouse"):
             if os.path.exists(P(n)): os.unlink(P(n))
         os.makedirs(P("cfg/deckboard"), exist_ok=True)
         open(P("cfg/deckboard/config"), "w").write(config)
         if os.path.exists(P("pad")): os.unlink(P("pad"))
-        os.mkfifo(P("hid" if pad is None else "pad"))
+        os.mkfifo(P("hid" if pad is None else "pad")); os.mkfifo(P("mouse"))
         open(P("keys"), "w").close(); open(P("reports"), "w").close()
         open(P("sway.conf"), "w").write(
             f"output HEADLESS-1 mode {size} scale {scale}\noutput * bg #3a6ea5 solid_color\n"
@@ -54,6 +55,7 @@ class Desk:
         if group is not None: self.env["DECKBOARD_TEST_GROUP"] = str(group)
         if pad is not None: self.env.update(DECKBOARD_TEST_PAD=P("pad"), DECKBOARD_TEST_PAD_KIND=str(pad))
         self.hid = os.open(P("hid" if pad is None else "pad"), os.O_RDWR)
+        self.mouse = os.open(P("mouse"), os.O_RDWR)
         self.proc = subprocess.Popen([BIN, "daemon"], env=self.env, stderr=open(P("log"), "a"))
         time.sleep(.5)
         self.pos = 0
@@ -297,6 +299,33 @@ def test_mouse_and_position():
     ptr.stdin.close(); ptr.wait(3)
     check("haptics can be turned off", any(r.startswith("8f") for r in d.reports()), False)
     d.close()
+
+def test_dead_trackpads():
+    """Another program switched the trackpads' mouse off, as System Settings does through SDL."""
+    d = Desk(); given = lambda: d.reports().count("8500")
+    def rub(sec, mouse, far=.5):
+        n = given(); steps = int(sec / .02)
+        for i in range(steps):
+            d.r = (far * i / steps, .1 + .01 * (i % 2)); d.send(settle=.02)
+            if mouse: os.write(d.mouse, b"\0\1\0\0")
+        d.right(); return given() - n
+    def program(name, flags):
+        shutil.copy("/bin/sleep", P(name)); fd = os.open(P("hid"), flags)
+        p = subprocess.Popen([P(name), "30"], pass_fds=[fd]); os.close(fd); return p
+    check("trackpads that work are left alone", rub(1, True), 0)
+    check("a resting thumb is left alone", rub(1, False, far=.02), 0)
+    check("dead trackpads are switched on again", rub(.8, False), 1)
+    check("both settings are restored", d.reports()[-2:], ["8500", "8e00"])
+    time.sleep(1); p = program("systemsettings", os.O_RDWR)
+    check("also while System Settings is open", rub(.8, False), 1)
+    check("and it is noted who did it", open(P("deckboard.state")).read().strip(), "hidden 0, revived 2, left off 0, last taken by systemsettings"); p.kill(); p.wait()
+    time.sleep(1); p = program("some-game", os.O_RDWR)
+    check("a game keeps the controller", rub(.8, False), 0); p.kill(); p.wait()
+    time.sleep(1); p = program("just-reads", os.O_RDONLY | os.O_NONBLOCK)
+    check("a program that only reads does not count", rub(.8, False), 1); p.kill(); p.wait()
+    d.chord(); time.sleep(1); n = d.reports().count("8e00"); rub(.8, False)
+    check("not while the keyboard is open", d.reports().count("8e00") - n, 0)
+    d.tap("B"); d.keys(); check("nothing was typed", d.close(), 0)
 
 def test_czech():
     d = Desk("us,cz", group=1); d.chord(); d.shot("cz")

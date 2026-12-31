@@ -1016,11 +1016,52 @@ static void controller_event(void)
 /* Real buttons. The Deck also reports thumbs that merely rest on a trackpad or a stick. */
 #define PRESSED ((B(BI_LPAD_TOUCH) - 1) | B(BI_L3) | B(BI_R3) | B(BI_L4) | B(BI_R4) | B(BI_QAM))
 
+/* Programs that look for game controllers (SDL, and with it System Settings as soon as it
+ * opens, every 20 seconds) switch the trackpads' mouse off and leave it to the Deck to
+ * switch it on again, which takes it 5 to 10 seconds. So while hidden: a thumb that moves
+ * away without moving the mouse means that it is off. */
+static int mouse = -1;		/* the mouse that the trackpads are */
+static int revived;		/* how often we switched it on */
+static int left_off;		/* how often we did not, as a game uses the controller */
+static char taken_by[32] = "-";
+static void watch_mouse(void)
+{
+	static struct deck_state last;
+	static double x, y; /* where the thumb was when the mouse last moved */
+	static int64_t since, next;
+	uint8_t d[64];
+	bool alive = false;
+	if (mouse < 0)
+		return;
+	while (read(mouse, d, sizeof d) > 0)
+		alive = true;
+	int64_t now = now_ms();
+	bool touch = built_in.buttons & B(BI_RPAD_TOUCH);
+	if (alive || visible || releasing || !touch || !(last.buttons & B(BI_RPAD_TOUCH))) {
+		x = built_in.rx;
+		y = built_in.ry;
+		since = now;
+	}
+	last = built_in;
+	if (hypot(built_in.rx - x, built_in.ry - y) < .15 || now < since + 200 || now < next)
+		return;
+	next = now + 1000;
+	char who[32];
+	bool used = deck_in_use(hid, who, sizeof who);
+	snprintf(taken_by, sizeof taken_by, "%s", *who ? who : "-");
+	if (used) {
+		left_off++;
+		return;
+	}
+	deck_release(hid);
+	revived++;
+}
+
 /* For tools/freeze-log.py: who has the trackpads. */
 static void write_state(void)
 {
 	static int last = -1;
-	int now = visible ? 1 : releasing ? 2 : 0;
+	int now = (visible ? 1 : releasing ? 2 : 0) + 4 * (revived + left_off);
 	if (now == last)
 		return;
 	last = now;
@@ -1029,8 +1070,8 @@ static void write_state(void)
 	snprintf(path, sizeof path, "%s/deckboard.state", dir ? dir : "/tmp");
 	FILE *f = dir ? fopen(path, "w") : NULL;
 	if (f) {
-		fprintf(f, "%s %llx\n", now == 1 ? "open" : now == 2 ? "closing" : "hidden",
-			(unsigned long long)(deck.buttons & PRESSED));
+		fprintf(f, "%s %llx, revived %d, left off %d, last taken by %s\n", visible ? "open" : releasing ? "closing" : "hidden",
+			(unsigned long long)(deck.buttons & PRESSED), revived, left_off, taken_by);
 		fclose(f);
 	}
 }
@@ -1074,7 +1115,9 @@ static void hid_lost(void)
 {
 	if (hid >= 0)
 		close(hid);
-	hid = -1;
+	if (mouse >= 0)
+		close(mouse);
+	hid = mouse = -1;
 	grabbed = false;
 	memset(&built_in, 0, sizeof built_in);
 	combine();
@@ -2357,6 +2400,8 @@ int main(int argc, char **argv)
 		if (want_hid && hid < 0 && now >= hid_check) {
 			hid_check = now + 2000;
 			hid = deck_open();
+			if (hid >= 0)
+				mouse = deck_open_mouse();
 			if (hid >= 0 && visible) {
 				deck_grab(hid);
 				grabbed = true;
@@ -2475,6 +2520,7 @@ int main(int argc, char **argv)
 			}
 		}
 		hid_drain();
+		watch_mouse();
 		if (pad_news) {
 			pads_read(pads_changed);
 			pads_next = now_ms() + 50;
