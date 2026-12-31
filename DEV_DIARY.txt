@@ -421,3 +421,10 @@ STILL OPEN
 - A workaround from 530563 without Deckboard: hide the Game Controller page. In kdeglobals,
   [KDE Control Module Restrictions][$i], kcm_gamecontroller=false. Its reporter says it
   works; not tried on the Deck.
+
+
+2026-12-31  v0.5.2 confirmed on the real Deck
+---------------------------------------------
+- The user: with 0.5.2 the freezes are only tiny. So the explanation holds: System Settings
+  has the trackpads' mouse switched off, and switching it on again cures it.
+- The comment for KDE is shorter now and has this as evidence.
