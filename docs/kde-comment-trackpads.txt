@@ -18,15 +18,18 @@ keep repeating that while the controller is open:
   the controller's watchdog brings it back.
 - New Steam Controller: every 3 s, so it probably never gets the chance to recover.
 
-Evidence from a Deck (log attached): during a freeze the controller still reports the thumb, but its
-mouse interface sends nothing. The pointer came back at 01:04:02, 01:04:22 and 01:04:42.
+Evidence from a Deck (log attached): during a freeze the controller still reports the
+thumb, but its mouse interface sends nothing. The pointer came back at 01:04:02, 01:04:22
+and 01:04:42.
 Switching lizard mode back on as soon as this happens cuts the freeze to a tiny hitch.
 
-Possible fixes (untested):
+Possible fixes:
 
-- Use udev (ID_INPUT_JOYSTICK) to decide whether to list the page, and run SDL only while
-  the page is open.
-- Deck only, smaller: set SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK to "0" before SDL_Init.
+- Deck only, small, tested: set SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK to "0" before SDL_Init.
+  Starting it as "SDL_JOYSTICK_HIDAPI_STEAMDECK=0 systemsettings" stops the freezes
+  completely on my Deck.
+- For all controllers, untested: use udev (ID_INPUT_JOYSTICK) to decide whether to list the
+  page, and run SDL only while the page is open.
 
 The 6.8 branch and master still have the same code. I found the cause in the source with
-the help of an AI assistant (Claude); the recording and the test are from my own Deck.
+the help of an AI assistant (Claude); the recording and the tests are from my own Deck.

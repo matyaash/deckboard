@@ -428,3 +428,13 @@ STILL OPEN
 - The user: with 0.5.2 the freezes are only tiny. So the explanation holds: System Settings
   has the trackpads' mouse switched off, and switching it on again cures it.
 - The comment for KDE is shorter now and has this as evidence.
+
+
+2026-12-31  A fix for KDE, confirmed on the real Deck
+-----------------------------------------------------
+- The user started System Settings with SDL_JOYSTICK_HIDAPI_STEAMDECK=0: no freezes at all,
+  and Deckboard's count of rescues stayed at 2. So it is SDL's Steam Deck driver, started by
+  System Settings. The comment for KDE now offers this as a tested fix.
+- To check: deckboard.state said "last taken by -", so at the last rescue Deckboard saw no
+  program with the controller open. Fine if Settings was just closed. If it was open, then
+  Deckboard cannot see who has it, and would not notice a game either.
