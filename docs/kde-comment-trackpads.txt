@@ -1,0 +1,40 @@
+WHERE TO POST
+  https://bugs.kde.org/show_bug.cgi?id=527860   (the older report)
+  The same bug is also https://bugs.kde.org/show_bug.cgi?id=530563
+  Needs an account on bugs.kde.org. Paste everything below the line as a comment.
+  Checked on 2026-12-31: both reports are open and unconfirmed, and neither has the cause.
+----------------------------------------------------------------------------------------
+
+This also happens with the built-in controls of a Steam Deck, and I think the cause can
+be seen in the source. Bug 530563 looks like the same problem.
+
+Steam Deck, SteamOS 3.9.10, Plasma 6.7.3, Steam not running. While System Settings is
+open, on any page, the trackpads stop moving the pointer for up to about 10 seconds, over
+and over. I recorded the raw input: the controller keeps reporting the thumb, but its
+mouse interface sends nothing. The pointer came back at 01:04:02, 01:04:22 and 01:04:42.
+
+Cause, from reading the source (plasma-desktop 6.7.3; 6.8 and master have the same code):
+
+1. System Settings loads GameControllerModuleData at startup to decide whether to list the
+   page. That creates DeviceModel, which calls SDL_Init(SDL_INIT_GAMECONTROLLER), opens
+   every controller it finds and polls every 100 ms (kShortPollTime). So it is not
+   limited to the Game Controller page.
+2. SDL's HIDAPI drivers for Valve's controllers switch lizard mode off as soon as they
+   find the device (HIDAPI_DriverSteamDeck_InitDevice), and again while it stays open:
+   - Steam Deck: after every 200 updates (watchdog_counter). At 100 ms per poll that is
+     every 20 seconds, which matches the times above.
+   - new Steam Controller: every 3 seconds (SDL_hidapi_steam_triton.c). That would be
+     why it is completely dead there, while the Deck recovers in between.
+3. SDL never switches lizard mode on again. It leaves that to the controller's own
+   watchdog.
+
+Possible fixes, not tested:
+
+- Do not start SDL only to decide whether the page is relevant. udev can tell whether a
+  controller exists (ID_INPUT_JOYSTICK). Start SDL when the page is opened, and quit it
+  when the page is left.
+- Smaller, for the Deck only: set SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK to "0" before
+  SDL_Init, so that SDL uses the kernel's gamepad device instead.
+
+The source analysis was done with the help of an AI
+assistant (Claude). The recording is from my own Steam Deck.

@@ -409,3 +409,15 @@ STILL OPEN
   often as SDL switches them off while Settings is open.
 - Why it probably goes unnoticed: with Steam running, Steam moves the pointer itself, so
   the Deck's own mouse is not needed. Without Steam it is all there is. Not tried.
+
+
+2026-12-31  Already reported to KDE, without the cause
+------------------------------------------------------
+- KDE bugs 527860 (October) and 530563 (December) are this bug, reported for the new Steam
+  Controller. Both open, unconfirmed, and neither names the cause. No fix found in KDE's
+  code or its open changes. docs/kde-comment-trackpads.txt is a comment to add there.
+- Why the Steam Controller stays dead and the Deck recovers: SDL repeats the switching off
+  every 3 seconds there, but only after every 200 looks on the Deck.
+- A workaround from 530563 without Deckboard: hide the Game Controller page. In kdeglobals,
+  [KDE Control Module Restrictions][$i], kcm_gamecontroller=false. Its reporter says it
+  works; not tried on the Deck.
