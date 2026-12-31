@@ -56,7 +56,7 @@ enum { QUIT_TIME = 1000, LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NA
 static struct {
 	double pad_scale;
 	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam, steam_grips;
-} cfg = {1.0, 2, 1, 1, 1, 0, 0, 1};
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0}; /* with_steam is off: this is a keyboard for when Steam is not there */
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,

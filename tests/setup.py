@@ -38,6 +38,15 @@ try:
     sh(B + "/current", "use", "0.2.0"); check("stepping back works", now(), "versions/0.2.0")
     sh(package("0.11.0")); check("next install after stepping back", have(), ["0.11.0", "0.2.0", "notes"])
     check("settings are kept", open(H + "/.config/deckboard/config").read().endswith("# my change\n"), True)
+    conf = H + "/.config/deckboard/config"
+    for v in ("0.6.0", "0.7.0", "0.8.1"):
+        sample = f"{ROOT}/dist/deckboard-{v}/config.example"
+        if not os.path.exists(sample): continue
+        shutil.copy(sample, conf); open(conf, "a").write("haptics = 3\n"); sh(B + "/current"); s = open(conf).read()
+        check(f"with_steam = 1 from the sample of {v} is switched off", ("\nwith_steam = 0\n" in s, "with_steam = 1\n" in s, s.endswith("haptics = 3\n")), (True, False, True))
+        open(conf, "w").write(s.replace("with_steam = 0\n", "with_steam = 1\n")); sh(B + "/current")
+        check("but stays on for who switches it on", "\nwith_steam = 1\n" in open(conf).read(), True)
+    open(conf, "w").write("with_steam = 1\n"); sh(B + "/current"); check("own lines are never touched", open(conf).read(), "with_steam = 1\n")
     sh(B + "/current", "uninstall"); check("uninstall leaves only what is not ours", files(), mine)
     check("no empty settings folder either", os.path.exists(H + "/.config/deckboard"), False)
 finally: shutil.rmtree(T)

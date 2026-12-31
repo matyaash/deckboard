@@ -12,11 +12,12 @@ trigger_click = 1
 steam_x = 1
 # 1 = back buttons: L4 Ctrl, R4 Alt, L5 Meta, R5 Esc (Steam's keyboard has none of these)
 grips = 1
-# while Steam runs: 1 = type with both trackpads (Steam keeps the buttons), touch or mouse
-# 2 = only touch or mouse, 0 = step aside completely. STEAM + X is Steam's keyboard then.
-with_steam = 1
-# 1 = the back buttons work in Deckboard while Steam runs too. First switch off "Enable Back
-# Grip Buttons" in Steam (Settings > Controller > Desktop Layout), or they do both.
+# Experimental: use Deckboard while Steam runs. 0 = off, use Steam's own keyboard (STEAM + X)
+# 1 = type with both trackpads (Steam keeps the buttons), touch or mouse
+# 2 = only touch or mouse
+with_steam = 0
+# With with_steam = 1: 1 = the back buttons work too. First switch off "Enable Back Grip
+# Buttons" in Steam (Settings > Controller > Desktop Layout), or they do both.
 steam_grips = 0
 # 1 = cover the taskbar, 0 = sit above it
 cover_panel = 0

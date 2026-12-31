@@ -75,6 +75,8 @@ if LANGUAGES: layouts("us", "cz", "gr", "ua")
 
 # As Valve sets up the window of Steam's keyboard, plus a place that leaves the text field free
 os.makedirs(P(".config"), exist_ok=True)
+if "--steam" in sys.argv:
+    os.makedirs(P(".config/deckboard")); open(P(".config/deckboard/config"), "w").write("with_steam = 1\n")
 open(P(".config/kwinrulesrc"), "w").write("""[General]
 count=1
 rules=1
@@ -331,6 +333,9 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     n = clicked(); ev("m 1000 310", "c"); time.sleep(.3); check("a mouse gets through to the app again", clicked() - n, 1)
     pad(["LTOUCH"]); pad(lx=.5); pad((), ["LTOUCH"]); time.sleep(.5); check("a trackpad hides it again", cursor())
     chord(); check("and closes it", drawn(), False)
+    touch(1000, 400); open(P("steam"), "w").close(); time.sleep(2.4); n = os.path.getsize(P("reports")); touch(300, 130)
+    check("Steam runs: a tap does not open it, the controller is left alone", (drawn(), os.path.getsize(P("reports")) - n), (False, 0))
+    touch(1000, 400); os.unlink(P("steam")); time.sleep(2.4)
     touch(300, 130); check("tap works after that", drawn())
     height = lambda: int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0])
     low = height()

@@ -26,17 +26,8 @@ Deckboard is listed under **System Settings > Keyboard > Virtual Keyboard**. Pic
 If you pick another keyboard or "None", Deckboard is off, STEAM + X included. Only starting it from the
 app menu still shows it, until you close it.
 
-While Steam runs, a tap on a text field still opens Deckboard. Both trackpads type as usual, clicked or
-with L2 / R2. All other buttons do what Steam's desktop layout says, by default A is Enter, B is Escape,
-Y is Space, L1 is Ctrl and R1 is Alt, so their hints are hidden. STEAM + X opens Steam's keyboard;
-Deckboard stays away as long as that is on screen. `with_steam = 2` leaves the trackpads to Steam
-(touch and mouse only), `with_steam = 0` makes Deckboard step aside completely.
-
-Steam makes the trackpads click only when pressed harder. Deckboard remembers how hard you click
-without Steam and uses that, so type a few letters by clicking the pads with Steam closed first.
-
-The back buttons are Shift, Page Up, Super and Page Down with Steam. To get Ctrl, Alt, Super and Esc,
-switch off "Enable Back Grip Buttons" in Steam's desktop layout and set `steam_grips = 1`.
+While Steam runs, Deckboard steps aside and STEAM + X gives you Steam's keyboard. Within about two
+seconds of Steam closing, Deckboard is back. See also [Together with Steam](#together-with-steam-experimental).
 
 A keyboard opened by a text field stays in that mode when you move it: at the top it lies over the
 window, and back at the bottom windows make room again. One opened with STEAM + X is always an overlay.
@@ -123,6 +114,22 @@ install the older download.
     ~/.local/share/deckboard/current/setup.sh uninstall
 
 `uninstall` removes every version, the menu entries and the settings.
+
+## Together with Steam (experimental)
+
+Off by default, because Steam keeps control of the buttons and the mouse. To try it, set
+`with_steam = 1` in `~/.config/deckboard/config` and restart Deckboard with `setup.sh use VERSION`.
+
+- A tap on a text field then opens Deckboard while Steam runs. STEAM + X opens Steam's keyboard, and
+  Deckboard stays away as long as that is on screen.
+- Both trackpads type, clicked or with L2 / R2. The other buttons do what Steam's desktop layout says:
+  by default A is Enter, B Escape, Y Space, L1 Ctrl, R1 Alt, D-pad and left stick are arrow keys and
+  the right stick moves the mouse.
+- Steam makes the trackpads click only when pressed harder. Deckboard remembers how hard you click
+  without Steam, so type a few letters by clicking the pads with Steam closed first.
+- For Ctrl, Alt, Super and Esc on the back buttons, switch off "Enable Back Grip Buttons" in Steam's
+  desktop layout and set `steam_grips = 1`.
+- `with_steam = 2` leaves the trackpads to Steam: touch and mouse only.
 
 ## Differences from Steam's keyboard
 

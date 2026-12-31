@@ -604,3 +604,19 @@ DECISION
   undone at once. The pointer is still where the user left it afterwards. KDE's own
   corner settings are not touched.
 - PROPOSED, not decided: the D-pad stays with Steam, like the sticks.
+
+
+2026-12-31  v0.9.0  Back to the key problem: a keyboard for when Steam is off
+-----------------------------------------------------------------------------
+- From the user's Deck: 0.8.1 works, the pointer no longer sets off the top left corner.
+- DECISION (the user): running next to Steam will always be a compromise and takes time
+  from the real goal, a good Steam-Deck-like keyboard without Steam. So it is now an
+  experimental setting, off by default (with_steam = 0). This replaces the decision made
+  for v0.6.0, that Deckboard stays available while Steam runs.
+- What that means: while Steam runs, Deckboard steps aside completely, also for taps on
+  text fields. STEAM + X is Steam's keyboard. Nothing of the work was removed.
+- No more time goes into the Steam side unless the user asks. The questions about D-pad,
+  sticks and other controllers next to Steam are closed with that.
+- DISCOVERY: 0.6.0 to 0.8.1 copied "with_steam = 1" into the settings on a first install.
+  The installer turns that off once, but never a line the user wrote.
+- NEXT: the two sizes (needs a screenshot of Steam's keyboard in Desktop Mode).

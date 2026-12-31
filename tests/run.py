@@ -235,7 +235,7 @@ def test_modifiers_and_layer():
 
 def test_steam_and_failures():
     fds = lambda: [os.readlink(f"/proc/{d.proc.pid}/fd/{f}") for f in os.listdir(f"/proc/{d.proc.pid}/fd")]
-    env["WAYLAND_DEBUG"] = "client"; d = Desk(); del env["WAYLAND_DEBUG"]; d.chord(); d.shot("us"); d.down("L4"); d.keys()
+    env["WAYLAND_DEBUG"] = "client"; d = Desk(config="with_steam=1\n"); del env["WAYLAND_DEBUG"]; d.chord(); d.shot("us"); d.down("L4"); d.keys()
     open(P("steam"), "w").close(); time.sleep(.5); d.shot("with-steam")
     check("starting Steam leaves the keyboard open", d.visible(), True)
     check("but lets go of Ctrl", d.keys(), "-Ctrl")
@@ -271,7 +271,7 @@ def test_steam_and_failures():
     d.left(0, 0); d.tap("LCLICK"); d.left(); check("with_steam=2: touch and mouse only", (d.visible(), d.keys(), len(d.reports()) - n), (True, "", 0))
     d.chord(); check("STEAM+X still closes it", d.visible(), False); os.unlink(P("steam")); d.close()
 
-    d = Desk(config="with_steam=0\n"); d.chord(); d.down("L4"); d.keys()
+    d = Desk(); d.chord(); d.down("L4"); d.keys()
     open(P("steam"), "w").close(); time.sleep(.5)
     check("starting Steam closes the keyboard", d.visible(), False)
     check("held Ctrl is let go", d.keys(), "-Ctrl")
@@ -300,7 +300,7 @@ def test_click_force():
     for f in (2100, 2000, 2300): press(d, (900, 0), (f, 1), (1500, 1), (1200, 0))
     check("without Steam the pad's own click types", d.keys(), "w w w"); d.left(); d.chord()
     lo, hi = map(int, open(store).read().split()); check("and its force is kept", (2000 <= lo <= 2100, 1100 <= hi <= 1200), (True, True))
-    d.close(); d = Desk(); open(P("steam"), "w").close(); time.sleep(2.4)
+    d.close(); d = Desk(config="with_steam=1\n"); open(P("steam"), "w").close(); time.sleep(2.4)
     subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.4); d.left(*L(KX["w"], ROW[1])); d.keys()
     press(d, (900, 0), (1700, 0)); check("with Steam a light touch types nothing", d.keys(), "")
     press(d, (900, 0), (2200, 0), (1000, 0)); check("the usual force types, before Steam's click", d.keys(), "w")
@@ -309,7 +309,7 @@ def test_click_force():
     d.left(); os.unlink(P("steam")); d.close(); os.unlink(store)
 
 def test_steam_grips():
-    d = Desk(config="steam_grips=1\n"); open(P("steam"), "w").close(); time.sleep(2.4)
+    d = Desk(config="with_steam=1\nsteam_grips=1\n"); open(P("steam"), "w").close(); time.sleep(2.4)
     subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.4); d.keys(); d.shot("steam-grips")
     d.down("L4"); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.up("L4"); d.left()
     check("steam_grips=1: L4 is Ctrl with Steam", d.keys(), "+Ctrl w -Ctrl")
