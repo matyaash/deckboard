@@ -584,3 +584,23 @@ STILL OPEN
 - PROPOSED, not decided: leave the sticks to Steam. Both trackpads type there, and arrow
   keys are useful for correcting text.
 - D-pad with Steam: not reported yet.
+
+
+2026-12-31  v0.8.1  The pointer stays put while typing next to Steam
+--------------------------------------------------------------------
+- From the user's Deck: with Steam running, the pointer still travelled while typing with
+  the trackpads, reached the top left corner and set off KDE's overview there. The shield
+  caught the clicks, but not the movement. Our tests only looked at clicks.
+- The D-pad sends arrow keys with Steam, the same as the left stick.
+
+DISCOVERIES
+- KDE watches screen corners before any window gets the mouse, so no surface of ours can
+  hide them. Locking the pointer only works for the active window, and taking the focus
+  would break typing.
+- KWin supports "pointer-warp-v1": a program may put the pointer back on its own surface.
+
+DECISION
+- While a thumb is on a trackpad next to Steam, and half a second longer, each move is
+  undone at once. The pointer is still where the user left it afterwards. KDE's own
+  corner settings are not touched.
+- PROPOSED, not decided: the D-pad stays with Steam, like the sticks.

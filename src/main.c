@@ -32,6 +32,7 @@
 #include "cursor-shape-v1.h"
 #include "fractional-scale-v1.h"
 #include "input-method-unstable-v1.h"
+#include "pointer-warp-v1.h"
 #include "viewporter.h"
 #include "wlr-layer-shell-unstable-v1.h"
 #include "xdg-output-unstable-v1.h"
@@ -1044,6 +1045,11 @@ static void hide(void);
 static void combine(void);
 static bool thumbs;		/* a thumb is on a trackpad that Steam uses too */
 static int64_t thumbs_until;	/* its mouse may roll on for a moment */
+static bool mouse_is_thumb(void);
+static struct wp_pointer_warp_v1 *warper;
+static struct wl_surface *held_on;	/* the mouse is put back there meanwhile */
+static double held_x, held_y;
+static uint32_t shield_serial;
 /* Steam makes the trackpads click only when pressed harder. So remember how hard a click
  * is without Steam, and look at the pressure ourselves. */
 static struct { double press, release; bool changed; } force;
@@ -1115,6 +1121,8 @@ static void thumbs_event(const struct deck_state *st)
 	if (steam_grips() && !(in & B(BI_STEAM)))
 		built_in.buttons |= in & (B(BI_L4) | B(BI_R4) | B(BI_L5) | B(BI_R5));
 	built_in.sx = built_in.sy = 0;
+	if (b && !mouse_is_thumb())
+		held_on = NULL;
 	if (thumbs != !!b)
 		shield(b, 100);
 	if (b || thumbs)
@@ -1813,6 +1821,7 @@ static struct shield {
 	struct zwlr_layer_surface_v1 *layer;
 	struct wp_viewport *viewport;
 	bool ready;
+	double w, h;
 } shields[8];
 /* It also hides the cursor, which only works right below it. So once the thumbs are gone
  * a tiny spot stays under the cursor, until a real mouse moves: taps go through elsewhere. */
@@ -1895,6 +1904,8 @@ static void shield_destroy(struct shield *s)
 		return;
 	if (sh_at == s)
 		sh_at = NULL;
+	if (held_on == s->surface)
+		held_on = NULL;
 	wp_viewport_destroy(s->viewport);
 	zwlr_layer_surface_v1_destroy(s->layer);
 	wl_surface_destroy(s->surface);
@@ -1911,6 +1922,7 @@ static void shield_configure(void *d, struct zwlr_layer_surface_v1 *l, uint32_t 
 	wl_surface_attach(s->surface, blank_buffer(), 0, 0);
 	wl_surface_damage_buffer(s->surface, 0, 0, 1, 1);
 	s->ready = true;
+	s->w = w, s->h = h;
 	shield_input(s);
 }
 static void shield_closed(void *d, struct zwlr_layer_surface_v1 *l) { (void)l; shield_destroy(d); }
@@ -2291,6 +2303,22 @@ static void pointer_away(void)
 		wl_pointer_set_cursor(wl_ptr, ptr_serial, NULL, 0, 0);
 }
 static struct shield *ptr_shield;	/* the cursor is on it */
+
+/* While a thumb types, Steam moves the mouse with the same trackpad. Put it back each time,
+ * or it wanders off and sets off the actions of screen corners and edges. */
+static void hold_pointer(struct wl_pointer *p, struct wl_surface *s, uint32_t serial, double x, double y)
+{
+	if (!warper || !steam_running || !mouse_is_thumb())
+		return;
+	if (held_on != s) { /* where it was, but not right at an edge */
+		held_on = s;
+		held_x = ptr_shield ? fmax(20, fmin(x, ptr_shield->w - 20)) : x;
+		held_y = ptr_shield ? fmax(20, fmin(y, ptr_shield->h - 20)) : y;
+	}
+	if (hypot(x - held_x, y - held_y) >= 1)
+		wp_pointer_warp_v1_warp_pointer(warper, s, p, wl_fixed_from_double(held_x), wl_fixed_from_double(held_y), serial);
+}
+
 static void p_enter(void *d, struct wl_pointer *p, uint32_t se, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y)
 {
 	(void)d;
@@ -2298,7 +2326,9 @@ static void p_enter(void *d, struct wl_pointer *p, uint32_t se, struct wl_surfac
 	if (sh) {
 		wl_pointer_set_cursor(p, se, NULL, 0, 0);
 		ptr_shield = sh;
+		shield_serial = se;
 		shield_pointer(sh, wl_fixed_to_double(x), wl_fixed_to_double(y));
+		hold_pointer(p, sf, se, wl_fixed_to_double(x), wl_fixed_to_double(y));
 	}
 	if (!surface || sf != surface)
 		return;
@@ -2320,10 +2350,12 @@ static void p_leave(void *d, struct wl_pointer *p, uint32_t se, struct wl_surfac
 }
 static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y)
 {
-	(void)d, (void)p, (void)t;
+	(void)d, (void)t;
 	double nx = wl_fixed_to_double(x), ny = wl_fixed_to_double(y);
 	if (ptr_shield) {
 		shield_pointer(ptr_shield, nx, ny);
+		if (sh_mode == SH_ALL)
+			hold_pointer(p, ptr_shield->surface, shield_serial, nx, ny);
 		return;
 	}
 	if (!surface || !ptr_serial)
@@ -2331,6 +2363,7 @@ static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl
 	if (mouse_is_thumb()) { /* Steam moving the mouse, as we use the trackpad */
 		ptr_x = nx;
 		ptr_y = ny;
+		hold_pointer(p, surface, ptr_serial, nx, ny);
 		return;
 	}
 	if (!ptr_moved) {
@@ -2450,6 +2483,8 @@ static void global_add(void *d, struct wl_registry *r, uint32_t name, const char
 		layer_shell = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, 1);
 	else if (!strcmp(i, "wp_viewporter"))
 		viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
+	else if (!strcmp(i, "wp_pointer_warp_v1"))
+		warper = wl_registry_bind(r, name, &wp_pointer_warp_v1_interface, 1);
 	else if (!strcmp(i, "wp_fractional_scale_manager_v1"))
 		scale_mgr = wl_registry_bind(r, name, &wp_fractional_scale_manager_v1_interface, 1);
 	else if (!strcmp(i, "wp_cursor_shape_manager_v1"))

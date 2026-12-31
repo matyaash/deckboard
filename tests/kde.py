@@ -263,6 +263,24 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         pad(["LTOUCH"], lx=-.5); ev("m 1000 300", "c"); pad(["LCLICK"]); pad((), ["LCLICK"]); time.sleep(.3)
         check("a trackpad types next to Steam", len(keys()), 1); check("Steam's own click does not get through", clicks() - c, 0)
         check("only vibration is sent", {r[:2] for r in sent()[n:]}, {"8f"})
+        # an action on the top left corner, as KDE has by default
+        open(P("corner.js"), "w").write('registerScreenEdge(KWin.ElectricTopLeft, () => callDBus("org.test", "/", "org.test", "CORNER"));\n'
+            'workspace.cursorPosChanged.connect(() => callDBus("org.test", "/", "org.test", "AT", workspace.cursorPos.x + " " + workspace.cursorPos.y));')
+        mon = subprocess.Popen(["dbus-monitor", "--session", "interface='org.test'"], env=env, stdout=open(P("corner.log"), "w")); time.sleep(.3)
+        SC = DBusAddress("/Scripting", "org.kde.KWin", "org.kde.kwin.Scripting")
+        bus.send_and_get_reply(new_method_call(SC, "loadScript", "ss", (P("corner.js"), "corner"))); bus.send_and_get_reply(new_method_call(SC, "start"))
+        corners = lambda: open(P("corner.log")).read().count("member=CORNER")
+        at = lambda: tuple(round(float(v)) for v in open(P("corner.log")).read().split('string "')[-1].split('"')[0].split())
+        def to_corner():
+            for i in range(9, -1, -1): ev(f"m {i * 100} {i * 30}"); time.sleep(.03)
+            for i in range(8): ev(f"m {i % 2} 0"); time.sleep(.05)
+            time.sleep(.3)
+        time.sleep(.6); ev("m 1000 300")
+        pad((), ["LTOUCH"]); time.sleep(.8); ev("m 1000 280"); pad(["LTOUCH"]); ev("m 1000 285"); to_corner()
+        check("typing never sets off a screen corner", corners(), 0)
+        check("and leaves the pointer where it was", at(), (1000, 285))
+        pad((), ["LTOUCH"]); time.sleep(.9); to_corner(); check("without a thumb the corner works", corners() > 0); mon.kill()
+        ev("m 1000 280"); time.sleep(.3); c = clicks(); pad(["LTOUCH"], lx=-.5)
         pad((), ["LTOUCH"]); time.sleep(.6); ev("m 1000 310", "c"); time.sleep(.3); check("without a thumb a click does", clicks() - c, 1); check("and it stays open", drawn())
         chord(); check("closed again", drawn(), False); os.read(hid, 65536)
         # Steam's keyboard: typing on it by touch makes KDE ask for ours after every letter
