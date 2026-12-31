@@ -1,0 +1,24 @@
+Steam Deck, Steam closed, System Settings opened around the start of the recording.
+
+Recorded with a script that reads the controller's raw reports and those of the mouse it
+emulates. FREEZE: a thumb moves on the right trackpad, but the mouse sends nothing.
+The time after "back after" counts from the first movement of the thumb without the mouse.
+
+Deckboard is my on-screen keyboard. "hidden 0": it was idle and no button was pressed.
+Version 0.5.1 did not yet switch lizard mode back on; the next version did, which cut
+the freezes to a tiny hitch.
+
+----------------------------------------------------------------------------------------
+01:03:55  System: SteamOS 3.9.10 | KWin: kwin 6.7.3 | Plasma Keyboard: plasma-keyboard 6.7.3
+01:03:55  Deckboard: deckboard 0.5.1 | picked: deckboard-virtual-keyboard.desktop
+01:03:56  Watching the trackpads too.
+01:03:56      KWin is running and answers.
+01:03:56  Watching. Use the Deck until something freezes and recovers, then press Ctrl+C here.
+01:04:02  FREEZE: the right trackpad is used but the mouse does not move. Deckboard: hidden 0; buttons and touch: 100000
+01:04:02      The trackpads are back after 5.4 s. Deckboard: hidden 0
+01:04:12      System Settings is running and answers.
+01:04:12  FREEZE: the right trackpad is used but the mouse does not move. Deckboard: hidden 0; buttons and touch: 100000
+01:04:22      The trackpads are back after 10.1 s. Deckboard: hidden 0
+01:04:33  FREEZE: the right trackpad is used but the mouse does not move. Deckboard: hidden 0; buttons and touch: 180000
+01:04:42      The trackpads are back after 10.7 s. Deckboard: hidden 0
+01:04:54  Watched 60 s, freezes: trackpads 5 s, trackpads 10 s, trackpads 11 s
