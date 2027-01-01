@@ -221,33 +221,42 @@ AppImage of an older [release](https://github.com/matyaash/thumbdeck-keyboard/re
 
 ## Together with Steam (experimental)
 
-Off by default, because Steam keeps control of the buttons and the mouse. To try it, pick one of the
-other choices in the [settings](#settings).
+Off by default: while Steam runs, STEAM + X opens Steam's own keyboard. To use Thumbdeck there, pick one of the
+other choices in the [settings](#settings). **All controls** is the one to try first.
 
 While it is off and Steam runs, opening Thumbdeck from the app menu shows the settings with this choice marked. If
 you allow it there and save, the keyboard opens.
 
-With "Touch, mouse" and "Trackpads":
+### All controls
 
-- A tap on a text field then opens Thumbdeck while Steam runs. STEAM + X opens Steam's keyboard, and
-  Thumbdeck stays away as long as that is on screen.
-- Both trackpads type, clicked or with L2 / R2. The other buttons do what Steam's desktop layout says:
+X or STEAM + X opens Thumbdeck instead of Steam's keyboard, and so does a tap on a text field. Trackpads, sticks,
+buttons and back buttons then work as without Steam.
+
+- While Thumbdeck is open, Steam is told to use the button layout of its own interface, which does nothing on the
+  desktop. Closing Thumbdeck gives Steam its desktop layout back.
+- **Games started by Steam** keep their controls, and STEAM + X opens Steam's keyboard there. A tap on a text field
+  still opens Thumbdeck; then only trackpads, touch and mouse type.
+- **Other games** are still the desktop to Steam, so X opens the keyboard there too. Add such a game to Steam, or
+  take "Show Keyboard" off X in Steam's desktop layout.
+- **Gamepads** type too once the keyboard is open, but Xbox button + X does not open it next to Steam, and the right
+  stick may move the mouse as well. Not tried with a real one yet.
+- It is experimental because Steam does not promise that this command stays as it is.
+
+If the controls ever act oddly afterwards, restart Steam or run:
+
+    steam steam://forceinputappid/413080; sleep 1; steam steam://forceinputappid/0
+
+### Touch, mouse and Trackpads
+
+- A tap on a text field opens Thumbdeck. STEAM + X opens Steam's keyboard, and Thumbdeck stays away as long as that
+  is on screen.
+- With "Trackpads" both of them type, clicked or with L2 / R2. The other buttons do what Steam's desktop layout says:
   by default A is Enter, B Escape, Y Space, L1 Ctrl, R1 Alt, D-pad and left stick are arrow keys and
   the right stick moves the mouse.
 - Steam makes the trackpads click only when pressed harder. Thumbdeck remembers how hard you click
   without Steam, so type a few letters by clicking the pads with Steam closed first.
 - For Ctrl, Alt, Super and Esc on the back buttons, switch off "Enable Back Grip Buttons" in Steam's
   desktop layout and set `steam_grips = 1`.
-- "Touch, mouse" leaves the trackpads to Steam.
-
-**All controls (trial).** While Thumbdeck is open, Steam is told to use the button layout of its own interface, which
-does nothing on the desktop. So trackpads, sticks, buttons, back buttons and gamepads all type, and X or STEAM + X
-opens Thumbdeck instead of Steam's keyboard. Closing Thumbdeck gives Steam its desktop layout back. While a game started by
-Steam runs, its layout is left alone: then only trackpads, touch and mouse type.
-
-If the controls ever act oddly afterwards, restart Steam or run:
-
-    steam steam://forceinputappid/413080; sleep 1; steam steam://forceinputappid/0
 
 ## Differences from Steam's keyboard
 

@@ -1336,3 +1336,19 @@ DECISIONS
   For Steam that is still the desktop, where X is "Show Keyboard" in its layout. Left as it is:
   without us Steam's keyboard would open instead. Adding the game to Steam avoids it.
 - Not tried yet: a gamepad next to Steam.
+
+
+2027-01-01  v0.19.0  All controls while Steam runs
+--------------------------------------------------
+- New choice under "Use with Steam (experimental)": All controls. X or STEAM + X opens
+  Thumbdeck instead of Steam's keyboard, and trackpads, sticks, buttons and back buttons work
+  as without Steam. Off by default.
+- How: while Thumbdeck is open, Steam is told to use a button layout that does nothing on the
+  desktop. It gets its own back when Thumbdeck closes, even after a crash.
+- Tried by the user on a Steam Deck with Steam running. Games started by Steam keep their
+  controls, and STEAM + X opens Steam's own keyboard there.
+- Not tried with a real gamepad next to Steam: Xbox + X does not open Thumbdeck there, and its
+  right stick may also move the mouse.
+- Experimental, as an update of Steam may change the command that this needs.
+- For everybody: while R5 is held, the Tab key shows a lit "Esc". It looked dead before.
+- The trials 0.18.90 and 0.18.91 were never released.
