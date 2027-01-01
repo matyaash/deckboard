@@ -993,3 +993,20 @@ STILL OPEN
 - On a light accent white text is hard to read, so text there has to turn dark.
 - The small grey hints get weaker: contrast 4.5 in Steam's look, 2.7 in Everforest and 2.9
   in Catppuccin Frappe. They need to be a bit stronger in the lighter themes.
+
+
+2027-01-01  Color themes: the ten that were chosen (not built yet)
+------------------------------------------------------------------
+- Steam (default), System, Black, Abyss, Ember, Dracula, Catppuccin Mocha, Solarized,
+  Gruvbox, Everforest. The values are in the entry above.
+- From the user: a black theme instead of Nord, because black pixels of an OLED screen are
+  off: no light and no power.
+
+  name                  panel  letter special text   accent hints
+  Black                 1c1f23 000000 000000 d8dadc 1a9fff 9a9ea2
+
+- The text is a little dimmer than white, so that it doesn't glare in the dark.
+- Measured on a picture of the open keyboard: 85 % of it is fully off (Steam's look: 21 %)
+  and it gives a bit over half the light. Without the lines between the keys: 97 % off,
+  but the edges of the keys can't be seen. The lines are the "panel" color, 000000 = none.
+- Without Nord, all the palettes that are used have the MIT license.
