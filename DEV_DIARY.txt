@@ -1326,3 +1326,13 @@ DECISIONS
 - After closing, the mouse, clicks and the STEAM button work as usual.
 - Not tried yet: while a Steam game runs, a gamepad next to Steam, longer everyday use.
 - Open: whether it goes into the next release. It would stay an option that is off by default.
+
+
+2027-01-01  0.18.91 with games, tried by the user on the Deck
+-------------------------------------------------------------
+- Game started by Steam, in Desktop Mode: X belongs to the game and STEAM + X opens Steam's
+  own keyboard. User: "this is perfect behavior". Keep it like this.
+- Game from GOG, not started by Steam, with Steam running: X and STEAM + X open the keyboard.
+  For Steam that is still the desktop, where X is "Show Keyboard" in its layout. Left as it is:
+  without us Steam's keyboard would open instead. Adding the game to Steam avoids it.
+- Not tried yet: a gamepad next to Steam.
