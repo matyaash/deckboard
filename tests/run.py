@@ -224,7 +224,7 @@ def test_modifiers_and_layer():
     d.down("L4"); d.down("RCLICK"); time.sleep(.55); d.up("RCLICK"); d.up("L4"); d.right(); k = d.keys().split()
     check("L4 and a letter held long: no accents", (k[0], k[-1], set(k[1:-1])), ("+Ctrl", "-Ctrl", {"l"}))
     d.down("L5"); d.tap("Y"); d.up("L5"); check("L5 is Super", d.keys(), "+Meta Space -Meta")
-    d.down("L4", "R4"); d.shot("us-grips"); d.tap("R5"); d.up("L4", "R4")
+    d.down("R5"); d.shot("us-esc"); d.up("R5"); d.keys(); d.down("L4", "R4"); d.shot("us-grips"); d.tap("R5"); d.up("L4", "R4")
     check("back buttons add up", d.keys(), "+Ctrl +Alt Esc -Ctrl -Alt")
 
     lp(60, 3); rp(PASTE, 4); d.shot("us-fn"); check("Shift + Paste types nothing", d.keys(), "")
@@ -358,8 +358,10 @@ def test_all_controls_with_steam():
     check("only vibration is sent to the controller", {r[:2] for r in d.reports()[n:]}, {"8f"})
     d.down("B"); time.sleep(.3); check("B closes it, Steam gets nothing back while it is held", (d.visible(), told()), (False, ["769"]))
     d.up("B"); time.sleep(.4); check("but then", told(), ["769", "413080", "0"]); d.tap("Y"); check("closed: nothing types", d.keys(), "")
-    d.down("STEAM", "X"); time.sleep(.2); check("STEAM + X opens it, and Steam is told before X is let go", (d.visible(), told()[3:]), (True, ["769"])); d.up("X", "STEAM"); time.sleep(.3); d.tap("Y"); check("and it types", d.keys(), "Space")
-    d.chord(); time.sleep(.5); check("STEAM + X closes it too", (d.visible(), d.keys(), told()[3:]), (False, "", ["769", "413080", "0"]))
+    d.down("STEAM", "X"); time.sleep(.3); d.up("X"); time.sleep(.3); check("STEAM + X opens it, Steam's layout stays while STEAM is held", (d.visible(), told()[3:]), (True, [])); d.up("STEAM"); time.sleep(.2); check("but then", told()[3:], ["769"]); time.sleep(.3); d.tap("Y"); check("and it types", d.keys(), "Space")
+    d.down("STEAM", "X"); time.sleep(.2); d.up("X"); time.sleep(.3); check("STEAM + X closes it too, again waiting for STEAM", (d.visible(), d.keys(), told()[3:]), (False, "", ["769"]))
+    d.up("STEAM"); time.sleep(.4); check("and then", told()[3:], ["769", "413080", "0"])
+    n = len(told()); d.down("STEAM", "X"); d.up("X"); time.sleep(.2); d.down("X"); d.up("X"); time.sleep(.2); d.up("STEAM"); time.sleep(.3); check("twice while STEAM is held: open and closed, Steam's layout never changes", (d.visible(), d.keys(), told()[n:]), (False, "", []))
     shutil.copy("/bin/sleep", P("reaper")); game = subprocess.Popen([P("reaper"), "30"]); time.sleep(.5); n2 = len(told()); d.chord(); time.sleep(.3); check("a Steam game runs: STEAM + X is Steam's", (d.visible(), told()[n2:]), (False, [])); os.read(d.hid, 65536) # a real controller does not store what nobody reads
     toggle(d); d.tap("Y"); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.left(); check("opened by touch only the trackpads type, and Steam is not told", (d.keys(), told()[n2:]), ("w", [])); toggle(d); game.kill(); game.wait(); time.sleep(.5); d.held = set(); d.send(); d.keys()
     for i in range(5): toggle(d)

@@ -1024,8 +1024,10 @@ static void grips(uint64_t down)
 	}
 	mods_sync();
 	bool esc = down & B(BI_R5);
-	if (esc != esc_grip)
+	if (esc != esc_grip) {
 		typer_key(typer, KEY_ESC, esc);
+		dirty = true;
+	}
 	esc_grip = esc;
 }
 
@@ -1232,6 +1234,7 @@ static void report_activity(void)
 				 "org.freedesktop.ScreenSaver", "SimulateUserActivity", NULL, NULL, "");
 }
 
+static int64_t closed_by_chord;
 static void controller_event(void)
 {
 	if (visible)
@@ -1242,8 +1245,10 @@ static void controller_event(void)
 	 * close it again if it got there first. */
 	if (chord && visible && panel && now_ms() < shown_at + SAME_PRESS)
 		ignore_buttons |= deck.buttons;
-	else if (chord && visible)
+	else if (chord && visible) {
 		hide();
+		closed_by_chord = now_ms();
+	}
 	else if (chord && !visible)
 		show();
 	else if (visible)
@@ -1276,16 +1281,20 @@ static bool hushed;		/* Steam has that layout, or is about to */
 static int64_t hushed_at;
 static int steam_line = -1;	/* to the small process; it ends with this */
 static bool steam_game;		/* one that Steam started is running: it needs its layout, so leave that alone */
-/* So STEAM + X can be ours as well. Steam opens its keyboard when X is let go, and nothing with
- * the other layout: seeing X go down, there is a moment to change it first. If that is too slow
- * Steam's keyboard comes, and ours goes as always. */
+static bool hush_wanted;	/* once STEAM is let go */
+static uint64_t held_now;	/* all buttons, also those that are Steam's */
+/* STEAM + X can be ours as well. Never change Steam's layout while STEAM is held: it then
+ * forgets that X was pressed too, and takes STEAM for a tap, which opens its window. So its
+ * own keyboard comes as well, as it does with X alone. That one we close, see
+ * steam_keyboard_is(). */
 static bool chord_with_steam(void) { return cfg.with_steam == 3 && cfg.chord && !steam_game; }
-static void steam_tell(const char *ids)
+enum { TELL_CLOSE = 2 };	/* besides 1 and 0: our layout or its own */
+static void steam_tell(const char *what)
 {
 	char cmd[700];
 	snprintf(cmd, sizeof cmd, "r=~/.steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote\n"
-		 "for i in %s; do if [ -x \"$r\" ]; then \"$r\" steam://forceinputappid/$i\n" /* never starts Steam */
-		 "elif pgrep -u $(id -u) -x steam; then steam steam://forceinputappid/$i; fi; done >/dev/null 2>&1", ids);
+		 "for i in %s; do if [ -x \"$r\" ]; then \"$r\" steam://$i\n" /* never starts Steam */
+		 "elif pgrep -u $(id -u) -x steam; then steam steam://$i; fi; done >/dev/null 2>&1", what);
 	if (system(cmd)) {}
 }
 
@@ -1302,30 +1311,32 @@ static void steam_teller(int line)
 	signal(SIGINT, go_on);
 	signal(SIGHUP, go_on);
 	sigprocmask(SIG_SETMASK, &none, NULL);
-	char want = 0, is = 2;
+	char c, want = 0, is = 2;
 	for (ssize_t n = 1; n > 0;) {
 		struct pollfd more = {3, POLLIN, 0};
-		do /* only the last wish counts */
-			n = read(3, &want, 1);
-		while (n > 0 && poll(&more, 1, 0) > 0);
-		if (n <= 0)
-			want = 0;
+		bool close_it = false;
+		do { /* only the last wish counts */
+			n = read(3, &c, 1);
+			if (n > 0 && c == TELL_CLOSE)
+				close_it = true;
+			else
+				want = n > 0 && c;
+		} while (n > 0 && poll(&more, 1, 0) > 0);
+		if (close_it)
+			steam_tell("close/keyboard");
 		if (want != is)
-			steam_tell(want ? "769" : "413080 0");
+			steam_tell(want ? "forceinputappid/769" : "forceinputappid/413080 forceinputappid/0");
 		is = want;
 	}
 	_exit(0);
 }
 
-static void hush(bool on)
+static void steam_wish(char what)
 {
 	int p[2];
-	hushed = on;
-	if (on)
-		hushed_at = now_ms();
 	for (int i = 0; i < 2; i++) {
 		if (steam_line >= 0) {
-			if (send(steam_line, &(char){on}, 1, MSG_NOSIGNAL) == 1)
+			if (send(steam_line, &what, 1, MSG_NOSIGNAL) == 1)
 				return;
 			close(steam_line); /* somebody ended it */
 			steam_line = -1;
@@ -1337,6 +1348,15 @@ static void hush(bool on)
 		close(p[0]);
 		steam_line = p[1];
 	}
+}
+
+static void hush(bool on)
+{
+	hushed = on;
+	hush_wanted = false;
+	if (on)
+		hushed_at = now_ms();
+	steam_wish(on);
 }
 
 /* So with Steam we only listen, and only while we are open. Steam keeps the buttons;
@@ -1433,6 +1453,8 @@ static void thumbs_event(const struct deck_state *st)
 			show_names_of(KIND_DECK);
 	} else {
 		built_in.sx = built_in.sy = 0;
+		if (chord_with_steam() && in & B(BI_STEAM)) /* still held from opening, and X again closes */
+			built_in.buttons |= in & (B(BI_STEAM) | B(BI_X));
 	}
 	if (b && !mouse_is_thumb())
 		held_on = NULL;
@@ -1461,7 +1483,9 @@ static void listen_with_steam(bool on, int64_t now)
 	}
 	while (on && listener >= 0 && (r = deck_read(listener, &st)) == 1) {
 		bool x = st.buttons & ~before & B(BI_X);
-		before = st.buttons;
+		before = held_now = st.buttons;
+		if (hush_wanted && !(held_now & B(BI_STEAM)))
+			hush(true);
 		if (x && st.buttons & B(BI_STEAM) && !chord_with_steam())
 			hide();
 		if (visible || hushed) {
@@ -1477,6 +1501,7 @@ static void listen_with_steam(bool on, int64_t now)
 	if (listener >= 0 && (r < 0 || !on || !(visible || hushed || chord_with_steam()))) {
 		close(listener);
 		listener = -1;
+		held_now = 0;
 		thumbs_event(&(struct deck_state){0});
 	}
 }
@@ -1557,7 +1582,7 @@ static void write_state(void)
  * B press would arrive in the app as Escape. */
 static void try_release(void)
 {
-	if (!releasing || (deck.buttons & PRESSED && now_ms() <= release_time))
+	if (!releasing || (deck.buttons & PRESSED && now_ms() <= release_time) || (hushed && held_now & B(BI_STEAM)))
 		return;
 	if (hid >= 0 && grabbed)
 		deck_release(hid);
@@ -1848,6 +1873,9 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	bool grip_on = m >= 0 && mod_grip[m];
 	if (m >= 0 && (is_mod(k) || grip_on))
 		tog = mods[m] | (grip_on ? 2 : 0);
+	bool esc = k->type == TAB && esc_grip;
+	if (esc)
+		tog = 2;
 	bool hot = slots[S_LEFT].hover == k || slots[S_RIGHT].hover == k || slots[S_POINTER].hover == k ||
 		   (k == focus && by_dpad);
 
@@ -1891,8 +1919,8 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		hint_w = w - 21 * z;
 	}
 	color(c, fg, 1);
-	if (m >= 0 && (is_mod(k) || grip_on)) {
-		text(c, mod_name[m], 12, weight, x, w, .5, cy);
+	if (esc || (m >= 0 && (is_mod(k) || grip_on))) {
+		text(c, esc ? "Esc" : mod_name[m], 12, weight, x, w, .5, cy);
 		return;
 	}
 	if ((m >= 0 && !(k->type == PASTE && (fn || shift))) || (k->type == TAB && !fn)) { /* when held */
@@ -2444,6 +2472,8 @@ static void now_visible(void)
 	ignore_buttons = deck.buttons;
 	releasing = false;
 	if (steam_running && cfg.with_steam == 3 && !hushed && !steam_game)
+		hush_wanted = true;
+	if (hush_wanted && !(held_now & B(BI_STEAM)))
 		hush(true);
 	if (hid >= 0) {
 		deck_grab(hid);
@@ -2523,7 +2553,7 @@ static void now_hidden(void)
 {
 	if (!visible)
 		return;
-	visible = false;
+	visible = hush_wanted = false;
 	shield_close();
 	force_store();
 	if (caps)
@@ -3075,7 +3105,10 @@ static const struct wl_registry_listener registry_listener = {global_add, global
  * Steam window that does not take the focus counts as well. */
 static const char watch_script[] =
 	"(function () {\n"
-	"  var seen = [], last = null;\n"
+	"  var seen = [], last = null, unseen = [], timer = new QTimer();\n"
+	"  timer.interval = 1500; timer.singleShot = true; timer.timeout.connect(show);\n"
+	"  function show() { timer.stop(); unseen.forEach(function (w) { if (!w.deleted) w.opacity = 1; }); unseen = []; }\n"
+	"  function on() { return seen.some(function (w) { return !w.deleted && !w.minimized && !w.hidden && keyboard(w); }); }\n"
 	"  function keyboard(w) {\n"
 	"    if (!/steam/i.test(w.resourceClass + ' ' + w.resourceName)) return false;\n"
 	"    var t = String(w.caption);\n"
@@ -3084,9 +3117,14 @@ static const char watch_script[] =
 	"    return w.wantsInput === false && s && g.width >= s.width * .6 && g.height >= 150 && g.height <= s.height * .7;\n"
 	"  }\n"
 	"  function look() {\n"
-	"    var on = seen.some(function (w) { return !w.deleted && !w.minimized && !w.hidden && keyboard(w); });\n"
-	"    if (on !== last) callDBus('%s', '/org/thumbdeck', 'org.thumbdeck', 'SteamKeyboard', on);\n"
-	"    last = on;\n"
+	"    if (timer.active) { if (!on()) show(); }\n"
+	"    var now = on();\n"
+	"    if (now !== last) callDBus('%s', '/org/thumbdeck', 'org.thumbdeck', 'SteamKeyboard', now, function (ours) {\n"
+	"      if (ours && on()) {\n" /* about to be closed: do not let it flash up, but never for long */
+	"        unseen = seen.filter(keyboard); unseen.forEach(function (w) { w.opacity = 0; }); timer.start();\n"
+	"      }\n"
+	"    });\n"
+	"    last = now;\n"
 	"  }\n"
 	"  function add(w) {\n"
 	"    seen.push(w);\n"
@@ -3099,6 +3137,11 @@ static const char watch_script[] =
 	"  workspace.stackingOrder.forEach(add);\n"
 	"})();\n";
 
+/* With all controls X and STEAM + X are for our keyboard. Steam's comes first all the same: with
+ * X alone as soon as that goes down. So close it and open ours. If it does not close, ours goes. */
+#define TAKE_TIME 1500
+static int64_t take_until;
+
 static int steam_keyboard_is(sd_bus_message *m, void *d, sd_bus_error *e)
 {
 	(void)d, (void)e;
@@ -3106,13 +3149,22 @@ static int steam_keyboard_is(sd_bus_message *m, void *d, sd_bus_error *e)
 	if (sd_bus_message_read(m, "b", &on) < 0)
 		return -EINVAL;
 	steam_keyboard = on && steam_running;
-	if (steam_keyboard && (visible || panel))
+	take_until = 0;
+	bool take = steam_keyboard && cfg.with_steam == 3 && !steam_game && !locked;
+	if (take) {
+		steam_wish(TELL_CLOSE);
+		take_until = now_ms() + TAKE_TIME;
+		steam_keyboard = false;
+		if (!closed_by_chord || now_ms() > closed_by_chord + TAKE_TIME)
+			show();
+	} else if (steam_keyboard && (visible || panel)) {
 		hide();
-	return sd_bus_reply_method_return(m, NULL);
+	}
+	return sd_bus_reply_method_return(m, "b", take);
 }
 static const sd_bus_vtable watch_vtable[] = {
 	SD_BUS_VTABLE_START(0),
-	SD_BUS_METHOD("SteamKeyboard", "b", NULL, steam_keyboard_is, SD_BUS_VTABLE_UNPRIVILEGED),
+	SD_BUS_METHOD("SteamKeyboard", "b", "b", steam_keyboard_is, SD_BUS_VTABLE_UNPRIVILEGED),
 	SD_BUS_VTABLE_END};
 
 static int no_answer(sd_bus_message *m, void *d, sd_bus_error *e) { (void)m, (void)d, (void)e; return 0; }
@@ -3509,6 +3561,11 @@ int main(int argc, char **argv)
 			if (panel)
 				hide();
 		}
+		if (take_until && now >= take_until) { /* Steam's keyboard did not close */
+			take_until = 0;
+			steam_keyboard = true;
+			hide();
+		}
 		if (overview_due && now >= overview_due) {
 			overview_due = 0;
 			ask_overview(false);
@@ -3544,6 +3601,7 @@ int main(int argc, char **argv)
 		int timeout = until(steam_check, -1, now);
 		timeout = until(field_gone, timeout, now_ms());
 		timeout = until(overview_due, timeout, now_ms());
+		timeout = until(take_until, timeout, now_ms());
 		if (visible) {
 			for (int i = 0; i < NSLOTS; i++)
 				timeout = until(slots[i].due, timeout, now);

@@ -241,8 +241,8 @@ With "Touch, mouse" and "Trackpads":
 - "Touch, mouse" leaves the trackpads to Steam.
 
 **All controls (trial).** While Thumbdeck is open, Steam is told to use the button layout of its own interface, which
-does nothing on the desktop. So trackpads, sticks, buttons, back buttons and gamepads all type, and STEAM + X opens
-Thumbdeck instead of Steam's keyboard. Closing Thumbdeck gives Steam its desktop layout back. While a game started by
+does nothing on the desktop. So trackpads, sticks, buttons, back buttons and gamepads all type, and X or STEAM + X
+opens Thumbdeck instead of Steam's keyboard. Closing Thumbdeck gives Steam its desktop layout back. While a game started by
 Steam runs, its layout is left alone: then only trackpads, touch and mouse type.
 
 If the controls ever act oddly afterwards, restart Steam or run:

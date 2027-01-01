@@ -30,7 +30,7 @@ grips = 1
 # 1 = type with both trackpads (Steam keeps the buttons), touch or mouse
 # 2 = only touch or mouse
 # 3 = all controls: while Thumbdeck is open, Steam is told to use a layout that does nothing on the
-#     desktop, and gets its own back afterwards. STEAM + X opens Thumbdeck. Not while a Steam game runs
+#     desktop, and gets its own back afterwards. X or STEAM + X opens Thumbdeck. Not while a Steam game runs
 with_steam = 0
 # With with_steam = 1: 1 = the back buttons work too. First switch off "Enable Back Grip
 # Buttons" in Steam (Settings > Controller > Desktop Layout), or they do both.

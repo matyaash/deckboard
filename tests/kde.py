@@ -328,7 +328,7 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
             skb.terminate(); skb.wait(); time.sleep(.5)
         # all controls: a stand-in for Steam's own tool writes down what it is told
         tool = P(".steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"); os.makedirs(os.path.dirname(tool))
-        open(tool, "w").write(f'#!/bin/sh\nprintf "%s " "${{1##*/}}" >>"{P("told")}"\n'); os.chmod(tool, 0o755)
+        open(tool, "w").write(f'#!/bin/sh\nprintf "%s " "${{1##*/}}" >>"{P("told")}"\n[ "$1" != steam://close/keyboard ] || [ -e "{P("stuck")}" ] || {{ sleep .2; kill $(cat "{P("skb")}"); }}\n'); os.chmod(tool, 0o755)
         told = lambda: open(P("told")).read().split() if os.path.exists(P("told")) else []
         conf = P(".config/thumbdeck/config"); before = open(conf).read()
         open(conf, "w").write(re.sub(r"(?m)^with_steam.*$", "", before) + "\nwith_steam = 3\n"); os.kill(pid(), signal.SIGHUP); time.sleep(.8)
@@ -336,8 +336,17 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         n = len(told()); keys(); chord(); time.sleep(.5); check("all controls: STEAM+X opens ours and Steam is told", (drawn(), told()[n:]), (True, ["769"]))
         tap("A"); tap("A"); check("the buttons type", keys(), [34]); shot("kde-steam-all")
         tap("B"); time.sleep(.6); check("B closes it and Steam gets its own back", (drawn(), told()[n:]), (False, ["769", "413080", "0"]))
-        n = len(told()); chord(); time.sleep(.3); skb = steam_opens(); check("Steam's keyboard comes all the same: ours goes", until(lambda: open(P("thumbdeck.state")).read().startswith("hidden")))
-        time.sleep(.6); check("and Steam gets its own back", told()[n:], ["769", "413080", "0"]); skb.terminate(); skb.wait(); time.sleep(.5)
+        def comes():
+            s = steam_opens(); open(P("skb"), "w").write(str(s.pid)); return s
+        seen = lambda: shot("kde-now").getpixel((640, 455)) == (0x11, 0x22, 0x33)
+        title = "Steam Input On-screen Keyboard"; n = len(told()); skb = comes(); check("X alone, Steam's keyboard comes: ours opens instead", until(drawn)); flashed = seen()
+        check("Steam's is closed, and then told", (until(lambda: skb.poll() is not None), until(lambda: told()[n:] == ["keyboard", "769"])), (True, True)); print("     Steam's could be seen meanwhile:", flashed)
+        time.sleep(.4); tap("A"); tap("A"); check("and ours types", keys(), [34]); tap("B"); time.sleep(.6)
+        n = len(told()); pad(["STEAM"]); pad(["X"]); pad((), ["X"]); skb = comes(); time.sleep(.8); check("STEAM+X: ours stays, Steam's goes, the layout waits for STEAM", (drawn(), skb.poll() is not None, told()[n:]), (True, True, ["keyboard"]))
+        pad((), ["STEAM"]); time.sleep(.4); check("and then it changes", told()[n:], ["keyboard", "769"])
+        pad(["STEAM"]); pad(["X"]); pad((), ["X"]); skb = comes(); time.sleep(.8); pad((), ["STEAM"]); time.sleep(.6); check("closed with STEAM+X: neither stays", (drawn(), skb.poll() is not None), (False, True)); time.sleep(1)
+        open(P("stuck"), "w").close(); skb = comes(); until(drawn); time.sleep(.3); a = seen(); time.sleep(1.8); check("Steam's does not close: not seen at first, then it stays and ours goes", (a, seen(), drawn()), (False, True, False)); shot("kde-steam-stuck")
+        skb.terminate(); skb.wait(); os.unlink(P("stuck")); time.sleep(.6); check("Steam has its own layout", told()[-2:], ["413080", "0"])
         open(conf, "w").write(before); os.kill(pid(), signal.SIGHUP); time.sleep(.8)
         os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", (drawn(), until(grabbed)), (True, True))
         print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))

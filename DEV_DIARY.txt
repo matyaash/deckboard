@@ -1296,3 +1296,22 @@ DECISIONS
 - Tested with a stand-in for Steam, on real KWin too. NOT TRIED with the real Steam.
 - To decide after the Deck test: is STEAM + X reliable, does everything type exactly once, is
   everything normal after closing?
+
+
+2027-01-01  TRIAL 0.18.91, not released: after the first test with the real Steam
+---------------------------------------------------------------------------------
+- User tried 0.18.90 on the Deck, "great success": STEAM + X opens Thumbdeck, and X, L2, L3,
+  R2, L4, R4 and L5 work in it. Three things were wrong:
+- STEAM + X also opened Steam's window. Steam's program has the messages "Guide button skipped
+  due to chording" and "... due to length": STEAM only counts as a tap when nothing was pressed
+  with it. We changed the layout while STEAM was held, so Steam probably forgot the X. Now the
+  layout only ever changes once STEAM is let go. Likely cause, to be confirmed on the Deck.
+- X alone with no keyboard open opened Steam's keyboard, as in Steam's desktop layout
+  (desktop_neptune.vdf: on pressing, so nothing can be done before). Now Steam's keyboard is
+  closed with steam://close/keyboard as soon as KWin shows it, and ours opens. This also
+  happens with STEAM + X, where Steam opens its own when X is let go.
+- So that it does not flash up, KWin keeps it invisible until it closes, at most 1.5 s. If it
+  does not close, it is shown and ours goes, as before.
+- R5 seemed dead: it sends Esc, but nothing on the keyboard showed it. Now the Tab key turns
+  into a lit "Esc" while R5 is held, as the other back buttons do on their keys.
+- Still tested with a stand-in for Steam only, on real KWin.
