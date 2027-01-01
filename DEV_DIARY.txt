@@ -759,3 +759,14 @@ STILL OPEN
 - Now the entries are replaced by new files, and the installer asks KDE to rebuild.
 - Shift and Enter on the triggers while Steam runs: the user decided to leave that as it is.
   Steam uses them as mouse buttons, and Deckboard cannot keep them from it.
+
+
+2027-01-01  Licence, and the 30 second freeze closed
+----------------------------------------------------
+- The licence is BSD 2-Clause (the user's choice): anyone may use, change and sell it, and
+  has to keep the copyright line and the licence text. Considered: 0BSD, which asks for nothing.
+  The Wayland protocol files are from other projects and keep their own licences.
+- From the user: the 30 second freeze was the same problem as KDE bug 527860 (trackpads
+  switched off while System Settings is open). Nothing more to do. The freeze found in v0.4.3
+  with Plasma Keyboard 6.8 is another KDE bug; its text stays in docs/, not reported.
+- The icon from v0.11.2 shows up on the user's Deck.

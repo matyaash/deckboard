@@ -204,3 +204,8 @@ The last line tests gamepads on a real kernel in a small virtual machine (qemu).
 
 Needs wayland, cairo, pango, fontconfig, xkbcommon and systemd (D-Bus) development files; tests need sway and grim. The
 second line tests it as a virtual keyboard and needs Plasma 6.
+
+## License
+
+[BSD 2-Clause](LICENSE). The Wayland protocol files (`proto/*.xml` and `tests/*.xml`) come from other projects and
+keep their own, similarly open licenses, which are written in each file.
