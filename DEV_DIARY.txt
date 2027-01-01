@@ -1315,3 +1315,14 @@ DECISIONS
 - R5 seemed dead: it sends Esc, but nothing on the keyboard showed it. Now the Tab key turns
   into a lit "Esc" while R5 is held, as the other back buttons do on their keys.
 - Still tested with a stand-in for Steam only, on real KWin.
+
+
+2027-01-01  0.18.91 tried by the user on the Deck with the real Steam: all four checks pass
+-------------------------------------------------------------------------------------------
+- STEAM + X opens and closes Thumbdeck and Steam's window stays away. So the cause was right:
+  Steam's layout must not change while STEAM is held.
+- X alone in a text field opens Thumbdeck, the same as STEAM + X.
+- R5 is fine now that it shows.
+- After closing, the mouse, clicks and the STEAM button work as usual.
+- Not tried yet: while a Steam game runs, a gamepad next to Steam, longer everyday use.
+- Open: whether it goes into the next release. It would stay an option that is off by default.
