@@ -25,7 +25,7 @@ int main(void)
 	wl_display_roundtrip(dp);
 	if (!fi)
 		return 1;
-	org_kde_kwin_fake_input_authenticate(fi, "deckboard test", "test");
+	org_kde_kwin_fake_input_authenticate(fi, "thumbdeck test", "test");
 	char line[64];
 	int x, y;
 	while (fgets(line, sizeof line, stdin)) {

@@ -1,4 +1,4 @@
-# Deckboard settings. Restart Deckboard after changing them.
+# Thumbdeck settings. Restart Thumbdeck after changing them.
 
 # bottom or top
 position = bottom
@@ -26,7 +26,7 @@ sticks = 1
 stick_rest = 2
 # 1 = back buttons: L4 Ctrl, R4 Alt, L5 Meta, R5 Esc (Steam's keyboard has none of these)
 grips = 1
-# Experimental: use Deckboard while Steam runs. 0 = off, use Steam's own keyboard (STEAM + X)
+# Experimental: use Thumbdeck while Steam runs. 0 = off, use Steam's own keyboard (STEAM + X)
 # 1 = type with both trackpads (Steam keeps the buttons), touch or mouse
 # 2 = only touch or mouse
 with_steam = 0

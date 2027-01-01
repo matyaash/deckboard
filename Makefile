@@ -8,7 +8,7 @@ PROTO := wlr-layer-shell-unstable-v1 fractional-scale-v1 viewporter xdg-shell in
 HDR := $(PROTO:%=build/%.h)
 OBJ := build/main.o build/deck.o build/pad.o build/typer.o build/accents.o $(PROTO:%=build/%.o)
 
-build/deckboard: $(OBJ)
+build/thumbdeck: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 build/%.h: proto/%.xml | build
 	wayland-scanner client-header $< $@
@@ -33,11 +33,11 @@ build/virtual-keyboard-unstable-v1.h: tests/virtual-keyboard-unstable-v1.xml | b
 	wayland-scanner client-header $< $@
 build/virtual-keyboard-unstable-v1.c: tests/virtual-keyboard-unstable-v1.xml | build
 	wayland-scanner private-code $< $@
-test: build/deckboard build/test-pointer build/test-keyboard
+test: build/thumbdeck build/test-pointer build/test-keyboard
 	python3 tests/setup.py
 	python3 tests/appimage.py
 	python3 tests/run.py
-dist: build/deckboard
+dist: build/thumbdeck
 	packaging/make-dist.sh
 .PHONY: test dist
 .SECONDARY:

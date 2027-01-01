@@ -1,5 +1,5 @@
-Some of Deckboard's color themes use the colors of these palettes. The assignment to the keys,
-and a few darker shades, are Deckboard's own. All of them are under the MIT license below.
+Some of Thumbdeck's color themes use the colors of these palettes. The assignment to the keys,
+and a few darker shades, are Thumbdeck's own. All of them are under the MIT license below.
 
 Catppuccin (Mocha)   Copyright (c) 2021 Catppuccin          https://github.com/catppuccin/catppuccin
 Dracula              Copyright (c) 2023 Dracula Theme       https://github.com/dracula/dracula-theme

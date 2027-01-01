@@ -1,21 +1,22 @@
 #!/bin/bash
 # What the AppImage does when it is opened: a small window to install, update and remove
-# Deckboard. The keyboard itself is unpacked into the home folder by setup.sh, because KDE
+# Thumbdeck. The keyboard itself is unpacked into the home folder by setup.sh, because KDE
 # starts it from a fixed place. "appimage.sh login" runs at login from that place and follows
 # the AppImage: a newer one (from Gear Lever, say) updates the keyboard too.
 set -uo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 pkg=$here; [ -d "$here/pkg" ] && pkg=$here/pkg # inside the AppImage, else installed
-base=$HOME/.local/share/deckboard
+base=$HOME/.local/share/thumbdeck
 note=$base/appimage # line 1: where the AppImage is, line 2: what it looked like
-auto=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/deckboard-appimage.desktop
-repo=${DECKBOARD_TEST_REPO:-https://github.com/matyaash/deckboard}
-file=Deckboard-x86_64.AppImage
+auto=${XDG_CONFIG_HOME:-$HOME/.config}/autostart/thumbdeck-appimage.desktop
+repo=${THUMBDECK_TEST_REPO:-https://github.com/matyaash/thumbdeck-keyboard}
+file=Thumbdeck-Keyboard-x86_64.AppImage
 
-installed() { cat "$base/current/VERSION" 2>/dev/null; }
+old=$HOME/.local/share/deckboard # its name up to 0.16.1; setup.sh takes that over
+installed() { cat "$base/current/VERSION" 2>/dev/null || cat "$old/current/VERSION" 2>/dev/null; }
 look() { stat -Lc '%s %Y' -- "$1" 2>/dev/null; }
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
-notice() { kdialog --title Deckboard --passivepopup "$1" 10 2>/dev/null & }
+notice() { kdialog --title "Thumbdeck Keyboard" --passivepopup "$1" 10 2>/dev/null & }
 
 remember() { # so that the login check knows the AppImage
 	[ -n "${APPIMAGE:-}" ] && [ -d "$base" ] || return 0
@@ -24,7 +25,7 @@ remember() { # so that the login check knows the AppImage
 	cat >"$auto" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Deckboard update check
+Name=Thumbdeck update check
 Comment=Keeps the keyboard in step with its AppImage
 Exec="$base/current/appimage.sh" login
 Icon=input-keyboard-virtual
@@ -33,7 +34,7 @@ OnlyShowIn=KDE;
 EOF
 }
 install() { "$pkg/setup.sh" install 2>&1 && remember; }
-remove() { "$base/current/setup.sh" uninstall 2>&1; }
+remove() { if [ -e "$base/current/setup.sh" ]; then "$base/current/setup.sh" uninstall; else "$old/current/setup.sh" uninstall; fi 2>&1; }
 # Prints the newest version if it is newer than the one installed.
 look_for_update() {
 	local tag
@@ -59,7 +60,7 @@ fetch() {
 # The window does the talking and calls this script for the work, see src/window.c.
 window() { # how to start it
 	local r=0
-	DECKBOARD_SCRIPT=$pkg/appimage.sh "$pkg/deckboard" window "$1" "$(installed)" 2>/dev/null || r=$?
+	THUMBDECK_SCRIPT=$pkg/appimage.sh "$pkg/thumbdeck" window "$1" "$(installed)" 2>/dev/null || r=$?
 	[ $r != 12 ] || exec "$APPIMAGE" --install # the newer one
 	return $r
 }
@@ -70,7 +71,7 @@ open_window() {
 	else window update; fi && return
 	local help="The window could not be opened. In Konsole, run this file with --install after its name."
 	echo "$help"
-	[ -t 1 ] || kdialog --title Deckboard --sorry "$help" 2>/dev/null
+	[ -t 1 ] || kdialog --title "Thumbdeck Keyboard" --sorry "$help" 2>/dev/null
 	return 1
 }
 login() {
@@ -80,14 +81,14 @@ login() {
 		[ "$(look "$app")" != "$was" ] && [ -x "$app" ] || return 0
 		"$app" --update-quietly
 	elif [ -d "$(dirname "$app")" ]; then # the folder is there, so it is not just an SD card that is out
-		app=$(find "$HOME/AppImages" "$HOME/Applications" "$HOME/Downloads" "$HOME/Desktop" -maxdepth 2 -iname '*deckboard*.appimage' -print -quit 2>/dev/null)
+		app=$(find "$HOME/AppImages" "$HOME/Applications" "$HOME/Downloads" "$HOME/Desktop" -maxdepth 2 \( -iname '*thumbdeck*.appimage' -o -iname '*deckboard*.appimage' \) -print -quit 2>/dev/null)
 		if [ -n "$app" ]; then # moved, as Gear Lever does
 			APPIMAGE=$app remember
 			[ -x "$app" ] && "$app" --update-quietly
 			return 0
 		fi
 		local r=0
-		kdialog --title Deckboard --icon "$pkg/deckboard.svg" --yesno "The Deckboard AppImage is gone. Remove the keyboard and its settings too?" \
+		kdialog --title "Thumbdeck Keyboard" --icon "$pkg/thumbdeck.svg" --yesno "The Thumbdeck AppImage is gone. Remove the keyboard and its settings too?" \
 			--yes-label "Keep it" --no-label Remove 2>/dev/null || r=$?
 		if [ $r = 1 ]; then # not when the question is just closed
 			remove >/dev/null
@@ -105,7 +106,7 @@ case ${1:-} in
 --remove) remove ;;
 --update-quietly) # the AppImage was replaced; never go back to an older version unasked
 	mine=$(cat "$pkg/VERSION")
-	if newer "$mine" "$(installed)"; then install >/dev/null && notice "Deckboard is updated to version $mine."; else remember; fi ;;
+	if newer "$mine" "$(installed)"; then install >/dev/null && notice "Thumbdeck is updated to version $mine."; else remember; fi ;;
 login) login ;;
 --version) cat "$pkg/VERSION" ;;
 --setup) shift; exec "$pkg/setup.sh" "$@" ;; # without a window, for example: --setup check

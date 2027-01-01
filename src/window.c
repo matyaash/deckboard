@@ -43,7 +43,7 @@ static enum page after_work;
 static const char *const explain[NSETTINGS] = {
 	[REST] = "Gamepads: how long a stick you let go stays on the middle key, ready to type with its trigger.",
 	[VIBRATION] = "How strongly the Deck's trackpads answer. Pick one to feel it.",
-	[WITH_STEAM] = "Off: Steam's own keyboard while Steam runs. The others open Deckboard when you tap a text field.",
+	[WITH_STEAM] = "Off: Steam's own keyboard while Steam runs. The others open Thumbdeck when you tap a text field.",
 	[SIZE] = "Compact leaves more room for your windows. Standard is as large as Steam's keyboard.",
 };
 
@@ -224,7 +224,7 @@ static void theme_hand(cairo_t *c, int i, double right, double cy)
 	text(c, cfg.theme[0] == i ? "Left" : "Right", 12, PANGO_WEIGHT_BOLD, right - 50, 50, 1, cy);
 }
 
-/* From the top: for which hand, and one's own; Steam's look and Deckboard's; the palettes of others. */
+/* From the top: for which hand, and one's own; Steam's look and Thumbdeck's; the palettes of others. */
 static void draw_themes(cairo_t *c)
 {
 	enum { ACROSS = 5, GAP = 8, TOP = 326, TOP_H = 54, H = 92 };
@@ -316,12 +316,12 @@ static void draw_window(cairo_t *c)
 	nwidgets = 0;
 	switch (page) {
 	case INTRO:
-		heading(c, "Welcome to Deckboard");
+		heading(c, "Welcome to Thumbdeck Keyboard");
 		para(c, "An on-screen keyboard for the Steam Deck that works without Steam. It looks and types like "
 			"the keyboard you know from Steam.", 16, EDGE, 66, INNER, .85);
 		preview(c, 130, 290);
 		para(c, "Close Steam and press STEAM + X to open or close it. On an ordinary gamepad: the Xbox, PS or Home "
-			"button + X (square).\nWhile Steam runs, STEAM + X opens Steam's own keyboard, and Deckboard steps aside.\n"
+			"button + X (square).\nWhile Steam runs, STEAM + X opens Steam's own keyboard, and Thumbdeck steps aside.\n"
 			"It is installed into your home folder only. Open this file again to update or remove it.",
 		     15, EDGE, 438, INNER, .85);
 		button_at(c, managing ? "Back" : "Cancel", right - 290, ASIDE_Y, 140, managing ? TO_HOME : CLOSE_IT, false);
@@ -376,19 +376,19 @@ static void draw_window(cairo_t *c)
 		draw_editor(c);
 		break;
 	case READY:
-		heading(c, selected ? "Deckboard is ready" : "One last step");
+		heading(c, selected ? "Thumbdeck is ready" : "One last step");
 		preview(c, 66, 290);
 		para(c, selected ? "Close Steam and press STEAM + X, or tap a text field."
-			: "KDE lets you pick one virtual keyboard. Pick Deckboard there and click Apply.\n"
+			: "KDE lets you pick one virtual keyboard. Pick Thumbdeck Keyboard there and click Apply.\n"
 			  "Then close Steam and press STEAM + X, or tap a text field.", 17, EDGE, 378, INNER, .95);
 		para(c, "You can change the theme and settings at any time with Shift + globe on the keyboard. Keep this file: open it "
-			"again to update or remove Deckboard.", 15, EDGE, 460, INNER, .75);
+			"again to update or remove Thumbdeck.", 15, EDGE, 460, INNER, .75);
 		button_at(c, "Close", right - (selected ? 140 : 340), ASIDE_Y, 140, CLOSE_IT, selected);
 		if (!selected)
 			button_at(c, "Open KDE's page", right - 190, ASIDE_Y, 190, KDE_PAGE, true);
 		break;
 	case MANAGE:
-		heading(c, "Deckboard " VERSION " is installed");
+		heading(c, "Thumbdeck Keyboard " VERSION);
 		preview(c, 66, 290);
 		button_at(c, "Check for updates", EDGE, 380, INNER / 2. - 8, LOOK, !updated);
 		button_at(c, "Theme and settings", EDGE + INNER / 2. + 8, 380, INNER / 2. - 8, TO_SETTINGS, false);
@@ -397,7 +397,7 @@ static void draw_window(cairo_t *c)
 		if (selected) {
 			para(c, news, 16, EDGE, 490, INNER, .95);
 		} else {
-			para(c, "Deckboard is not picked as KDE's virtual keyboard yet. It stays off until you pick it there "
+			para(c, "Thumbdeck is not picked as KDE's virtual keyboard yet. It stays off until you pick it there "
 				"and click Apply.", 16, EDGE, 486, INNER, .95);
 			button_at(c, "Open KDE's page", EDGE, 540, 190, KDE_PAGE, false);
 		}
@@ -406,7 +406,7 @@ static void draw_window(cairo_t *c)
 	case UPDATE: {
 		bool back = older(offer, have);
 		char s[300];
-		snprintf(s, sizeof s, back ? "Go back to Deckboard %s?" : "Update to Deckboard %s", offer);
+		snprintf(s, sizeof s, back ? "Go back to Thumbdeck %s?" : "Update to Thumbdeck %s", offer);
 		heading(c, s);
 		preview(c, 66, 290);
 		snprintf(s, sizeof s, "You have version %s. Your settings stay as they are.\n%s", have,
@@ -421,8 +421,8 @@ static void draw_window(cairo_t *c)
 		break;
 	}
 	case REMOVE:
-		heading(c, "Remove Deckboard?");
-		para(c, "This deletes the keyboard and its settings from your home folder. If Deckboard is picked as KDE's "
+		heading(c, "Remove Thumbdeck?");
+		para(c, "This deletes the keyboard and its settings from your home folder. If Thumbdeck is picked as KDE's "
 			"virtual keyboard, that is set to \"None\".\nThis file stays. You can install from it again, or delete it.",
 		     17, EDGE, 70, INNER, .95);
 		button_at(c, "Cancel", right - 290, ASIDE_Y, 140, TO_HOME, false);
@@ -430,7 +430,7 @@ static void draw_window(cairo_t *c)
 		break;
 	case GONE: {
 		const char *more = strstr(report, "The permission");
-		heading(c, "Deckboard is removed");
+		heading(c, "Thumbdeck is removed");
 		para(c, "You can delete this file too.", 17, EDGE, 70, INNER, .95);
 		if (more)
 			para(c, more, 13, EDGE, 120, INNER, .85);
@@ -440,7 +440,7 @@ static void draw_window(cairo_t *c)
 	case FETCHED:
 		break;
 	}
-	const char *t = getenv("DECKBOARD_TEST_WINDOW"); /* where the buttons are */
+	const char *t = getenv("THUMBDECK_TEST_WINDOW"); /* where the buttons are */
 	FILE *f = t ? fopen(t, "w") : NULL;
 	if (f) {
 		fprintf(f, "page %d\n", page);
@@ -456,7 +456,7 @@ static void draw_window(cairo_t *c)
 static void work(const char *what, enum page then, const char *busy)
 {
 	int p[2];
-	const char *script = getenv("DECKBOARD_SCRIPT");
+	const char *script = getenv("THUMBDECK_SCRIPT");
 	report_len = 0;
 	*report = 0;
 	after_work = then;
@@ -514,7 +514,7 @@ static void work_done(void)
 	updated = managing && *have && older(have, VERSION);
 	if (managing && *have && strcmp(have, VERSION))
 		news = older(VERSION, have) ? "You are back at this version. Your settings are kept."
-		     : "Deckboard is updated. Your settings are kept.";
+		     : "Thumbdeck is updated. Your settings are kept.";
 	snprintf(have, sizeof have, "%s", VERSION);
 	selected = !strstr(report, "Last step:");
 	/* Only what needs attention: from the first problem to the hints that follow. */
@@ -831,7 +831,7 @@ static const struct wl_registry_listener win_registry = {win_global, win_global_
  * installed; "now" to go and install without asking, as that was done already. */
 static int window_main(const char *mode, const char *version)
 {
-	prctl(PR_SET_NAME, "deckboard-setup"); /* setup.sh looks whether "deckboard" runs */
+	prctl(PR_SET_NAME, "thumbdeck-setup"); /* setup.sh looks whether "thumbdeck" runs */
 	snprintf(have, sizeof have, "%s", version);
 	snprintf(offer, sizeof offer, "%s", VERSION);
 	managing = *mode;
@@ -865,8 +865,8 @@ static int window_main(const char *mode, const char *version)
 	xdg_surface_add_listener(xs, &xs_listener, NULL);
 	struct xdg_toplevel *top = xdg_surface_get_toplevel(xs);
 	xdg_toplevel_add_listener(top, &tl_listener, NULL);
-	xdg_toplevel_set_title(top, "Deckboard");
-	xdg_toplevel_set_app_id(top, "deckboard");
+	xdg_toplevel_set_title(top, "Thumbdeck Keyboard");
+	xdg_toplevel_set_app_id(top, "thumbdeck");
 	xdg_toplevel_set_min_size(top, WIN_W, WIN_H);
 	xdg_toplevel_set_max_size(top, WIN_W, WIN_H);
 	if (decorations)

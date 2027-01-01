@@ -25,7 +25,7 @@ static void send_report(int fd, const uint8_t *data, size_t n)
 {
 	uint8_t buf[65] = {0}; /* byte 0 is the report number */
 	memcpy(buf + 1, data, n);
-	const char *log = getenv("DECKBOARD_TEST_REPORTS");
+	const char *log = getenv("THUMBDECK_TEST_REPORTS");
 	if (log) {
 		FILE *f = fopen(log, "a");
 		if (f) {
@@ -37,7 +37,7 @@ static void send_report(int fd, const uint8_t *data, size_t n)
 		return;
 	}
 	if (ioctl(fd, HIDIOCSFEATURE(sizeof buf), buf) < 0 && errno != ENODEV)
-		perror("deckboard: controller command");
+		perror("thumbdeck: controller command");
 }
 
 /* The Deck exposes several hidraw nodes; the real controller is the one with
@@ -67,7 +67,7 @@ static bool is_node(int n, bool mouse)
 
 int deck_open(void)
 {
-	const char *test = getenv("DECKBOARD_TEST_HID");
+	const char *test = getenv("THUMBDECK_TEST_HID");
 	if (test)
 		return open(test, O_RDWR | O_NONBLOCK | O_CLOEXEC);
 	for (int i = 0; i < 64; i++) {
@@ -80,7 +80,7 @@ int deck_open(void)
 			return fd;
 		static bool told;
 		if (!told)
-			fprintf(stderr, "deckboard: cannot open %s: %s\n", path, strerror(errno));
+			fprintf(stderr, "thumbdeck: cannot open %s: %s\n", path, strerror(errno));
 		told = true;
 	}
 	return -1;
@@ -88,8 +88,8 @@ int deck_open(void)
 
 int deck_open_mouse(void)
 {
-	const char *test = getenv("DECKBOARD_TEST_MOUSE");
-	if (test || getenv("DECKBOARD_TEST_HID"))
+	const char *test = getenv("THUMBDECK_TEST_MOUSE");
+	if (test || getenv("THUMBDECK_TEST_HID"))
 		return test ? open(test, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
 	for (int i = 0; i < 64; i++) {
 		char path[32];
@@ -102,7 +102,7 @@ int deck_open_mouse(void)
 
 bool deck_in_use(int fd, char *who, size_t n)
 {
-	const char *test = getenv("DECKBOARD_TEST_IGNORE");
+	const char *test = getenv("THUMBDECK_TEST_IGNORE");
 	int ignore = test ? atoi(test) : 0;
 	struct stat us, st;
 	bool used = false;

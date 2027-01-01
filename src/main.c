@@ -1,4 +1,4 @@
-/* Deckboard: a standalone on-screen keyboard for the Steam Deck's desktop,
+/* Thumbdeck: a standalone on-screen keyboard for the Steam Deck's desktop,
  * for use while Steam is not running. */
 #define _GNU_SOURCE
 #include "accents.h"
@@ -446,7 +446,7 @@ static int layouts_changed(sd_bus_message *m, void *d, sd_bus_error *e)
 
 static void layouts_start(void)
 {
-	const char *t = getenv("DECKBOARD_TEST_GROUP");
+	const char *t = getenv("THUMBDECK_TEST_GROUP");
 	if (t)
 		set_group(atoi(t));
 	if (!bus)
@@ -739,9 +739,9 @@ static const char *config_path(void)
 	static char path[512];
 	const char *x = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 	if (x && *x)
-		snprintf(path, sizeof path, "%s/deckboard/config", x);
+		snprintf(path, sizeof path, "%s/thumbdeck/config", x);
 	else
-		snprintf(path, sizeof path, "%s/.config/deckboard/config", home ? home : "");
+		snprintf(path, sizeof path, "%s/.config/thumbdeck/config", home ? home : "");
 	return path;
 }
 
@@ -767,7 +767,7 @@ static void config_store(const char *name, const char *value)
 	if (out && !done)
 		fprintf(out, "%s%s = %s\n", newline ? "" : "\n", name, value);
 	if (!out || fclose(out) || rename(tmp, config_path()))
-		fprintf(stderr, "deckboard: could not save %s\n", config_path());
+		fprintf(stderr, "thumbdeck: could not save %s\n", config_path());
 }
 
 static void theme_use(int hand, int n)
@@ -1341,7 +1341,7 @@ static const char *force_file(void)
 {
 	static char path[256];
 	const char *home = getenv("HOME");
-	snprintf(path, sizeof path, "%s/.local/share/deckboard/click-force", home ? home : "");
+	snprintf(path, sizeof path, "%s/.local/share/thumbdeck/click-force", home ? home : "");
 	return path;
 }
 
@@ -1510,7 +1510,7 @@ static void write_state(void)
 	last = now;
 	const char *dir = getenv("XDG_RUNTIME_DIR");
 	char path[256];
-	snprintf(path, sizeof path, "%s/deckboard.state", dir ? dir : "/tmp");
+	snprintf(path, sizeof path, "%s/thumbdeck.state", dir ? dir : "/tmp");
 	FILE *f = dir ? fopen(path, "w") : NULL;
 	if (f) {
 		fprintf(f, "%s %llx, revived %d, left off %d, last taken by %s%s%s\n", visible ? "open" : releasing ? "closing" : "hidden",
@@ -2150,7 +2150,7 @@ static struct buffer *buffer_get(int w, int h)
 			return b;
 		buffer_drop(b);
 		size_t size = (size_t)w * h * 4;
-		int fd = memfd_create("deckboard", MFD_CLOEXEC);
+		int fd = memfd_create("thumbdeck", MFD_CLOEXEC);
 		if (fd < 0 || ftruncate(fd, size) < 0)
 			return NULL;
 		void *map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
@@ -2271,7 +2271,7 @@ static struct wl_buffer *blank_buffer(void)
 {
 	static struct wl_buffer *blank;
 	if (!blank) {
-		int fd = memfd_create("deckboard", MFD_CLOEXEC);
+		int fd = memfd_create("thumbdeck", MFD_CLOEXEC);
 		if (fd < 0 || ftruncate(fd, 4) < 0)
 			return NULL;
 		struct wl_shm_pool *p = wl_shm_create_pool(shm, fd, 4);
@@ -2408,7 +2408,7 @@ static void shield_open(void)
 		s->surface = wl_compositor_create_surface(compositor);
 		s->viewport = wp_viewporter_get_viewport(viewporter, s->surface);
 		s->layer = zwlr_layer_shell_v1_get_layer_surface(layer_shell, s->surface, outputs[i].wl,
-								ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "deckboard-shield");
+								ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "thumbdeck-shield");
 		zwlr_layer_surface_v1_add_listener(s->layer, &shield_listener, s);
 		zwlr_layer_surface_v1_set_anchor(s->layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
 						 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -2463,7 +2463,7 @@ static void overlay_create(void)
 	surface = wl_compositor_create_surface(compositor);
 	surface_scaling();
 	layer = zwlr_layer_shell_v1_get_layer_surface(layer_shell, surface, NULL,
-						      ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "deckboard");
+						      ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "thumbdeck");
 	zwlr_layer_surface_v1_add_listener(layer, &layer_listener, NULL);
 	zwlr_layer_surface_v1_set_size(layer, 0, panel_h());
 	zwlr_layer_surface_v1_set_anchor(layer,
@@ -2662,7 +2662,7 @@ static int overview_reply(sd_bus_message *m, void *opening, sd_bus_error *e)
 
 static bool ask_overview(bool opening)
 {
-	const char *t = getenv("DECKBOARD_TEST_EFFECTS");
+	const char *t = getenv("THUMBDECK_TEST_EFFECTS");
 	return bus && sd_bus_call_method_async(bus, NULL, t ? t : "org.kde.KWin", "/Effects",
 			"org.freedesktop.DBus.Properties", "Get", overview_reply, opening ? &overview_at : NULL,
 			"ss", "org.kde.kwin.Effects", "activeEffects") >= 0;
@@ -3062,7 +3062,7 @@ static const char watch_script[] =
 	"  }\n"
 	"  function look() {\n"
 	"    var on = seen.some(function (w) { return !w.deleted && !w.minimized && !w.hidden && keyboard(w); });\n"
-	"    if (on !== last) callDBus('%s', '/org/deckboard', 'org.deckboard', 'SteamKeyboard', on);\n"
+	"    if (on !== last) callDBus('%s', '/org/thumbdeck', 'org.thumbdeck', 'SteamKeyboard', on);\n"
 	"    last = on;\n"
 	"  }\n"
 	"  function add(w) {\n"
@@ -3109,14 +3109,14 @@ static void watch_steam_keyboard(bool on)
 	*name = 0;
 	if (on && dir && im) { /* only KDE's own keyboard is opened by typing */
 		if (!number++)
-			sd_bus_add_object_vtable(bus, NULL, "/org/deckboard", "org.deckboard", watch_vtable, NULL);
+			sd_bus_add_object_vtable(bus, NULL, "/org/thumbdeck", "org.thumbdeck", watch_vtable, NULL);
 		char path[256];
-		snprintf(path, sizeof path, "%s/deckboard-watch.js", dir);
+		snprintf(path, sizeof path, "%s/thumbdeck-watch.js", dir);
 		FILE *f = sd_bus_get_unique_name(bus, &us) >= 0 ? fopen(path, "w") : NULL;
 		if (f) {
 			fprintf(f, watch_script, us);
 			fclose(f);
-			snprintf(name, sizeof name, "deckboard-%d-%d", getpid(), number);
+			snprintf(name, sizeof name, "thumbdeck-%d-%d", getpid(), number);
 			KWIN_SCRIPTS("loadScript", no_answer, NULL, "ss", path, name);
 			KWIN_SCRIPTS("start", no_answer, NULL, "");
 		}
@@ -3162,7 +3162,7 @@ static bool find_steam(void)
 			settings_seen = now_ms();
 	}
 	closedir(d);
-	const char *t = getenv("DECKBOARD_TEST_STEAM");
+	const char *t = getenv("THUMBDECK_TEST_STEAM");
 	return t ? access(t, F_OK) == 0 : found;
 }
 
@@ -3224,7 +3224,7 @@ static void load_config(void)
 		else if (!strcmp(name, "cover_panel"))
 			cfg.cover_panel = atoi(val);
 		else
-			fprintf(stderr, "deckboard: unknown setting '%s'\n", name);
+			fprintf(stderr, "thumbdeck: unknown setting '%s'\n", name);
 	}
 	if (f)
 		fclose(f);
@@ -3237,7 +3237,7 @@ static int single_instance(pid_t *other)
 {
 	char path[512];
 	const char *rt = getenv("XDG_RUNTIME_DIR");
-	snprintf(path, sizeof path, "%s/deckboard.pid", rt ? rt : "/tmp");
+	snprintf(path, sizeof path, "%s/thumbdeck.pid", rt ? rt : "/tmp");
 	int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
 	if (fd < 0)
 		return -1;
@@ -3250,7 +3250,7 @@ static int single_instance(pid_t *other)
 	}
 	int n = snprintf(buf, sizeof buf, "%d\n", getpid());
 	if (ftruncate(fd, 0) < 0 || write(fd, buf, n) != n)
-		perror("deckboard: pid file");
+		perror("thumbdeck: pid file");
 	return fd;
 }
 
@@ -3298,20 +3298,20 @@ int main(int argc, char **argv)
 	const char *cmd = argc > 1 ? argv[1] : "toggle";
 	bool daemon = !strcmp(cmd, "daemon"), quit = !strcmp(cmd, "quit");
 	if (!strcmp(cmd, "--version")) {
-		puts("deckboard " VERSION);
+		puts("thumbdeck " VERSION);
 		return 0;
 	}
 	if (!strcmp(cmd, "window")) /* only for appimage.sh */
 		return window_main(argc > 2 ? argv[2] : "", argc > 3 ? argv[3] : "");
 	if (!daemon && !quit && strcmp(cmd, "toggle")) {
-		puts("usage: deckboard [toggle|daemon|quit|--version]\n"
+		puts("usage: thumbdeck [toggle|daemon|quit|--version]\n"
 		     "  toggle  show or hide the keyboard (starts it if needed)\n"
 		     "  daemon  wait in the background for STEAM + X (KDE does this itself,\n"
 		     "          for the keyboard picked in System Settings)\n"
 		     "  quit    stop the background process");
 		return 2;
 	}
-	test_mode = getenv("DECKBOARD_TEST_HID");
+	test_mode = getenv("THUMBDECK_TEST_HID");
 
 	sigset_t sigs;
 	sigemptyset(&sigs);
@@ -3328,7 +3328,7 @@ int main(int argc, char **argv)
 	const char *desktop = getenv("XDG_CURRENT_DESKTOP");
 	bool once = !by_kwin && desktop && strstr(desktop, "KDE");
 	if (once && daemon) {
-		fprintf(stderr, "deckboard: not the virtual keyboard picked in System Settings\n");
+		fprintf(stderr, "thumbdeck: not the virtual keyboard picked in System Settings\n");
 		return 0;
 	}
 	int lock = single_instance(&other);
@@ -3340,7 +3340,7 @@ int main(int argc, char **argv)
 	}
 	if (lock < 0) {
 		if (daemon) {
-			fprintf(stderr, "deckboard: already running\n");
+			fprintf(stderr, "thumbdeck: already running\n");
 			return 0;
 		}
 		return other > 0 && kill(other, quit ? SIGTERM : SIGUSR1) == 0 ? 0 : 1;
@@ -3354,12 +3354,12 @@ int main(int argc, char **argv)
 	xkb = xkb_context_new(0);
 	set_keymap(xkb_keymap_new_from_names(xkb, NULL, 0));
 	if (!keymap) {
-		fprintf(stderr, "deckboard: no keyboard layout data\n");
+		fprintf(stderr, "thumbdeck: no keyboard layout data\n");
 		return 1;
 	}
 	display = wl_display_connect(NULL);
 	if (!display) {
-		fprintf(stderr, "deckboard: needs a Wayland desktop session\n");
+		fprintf(stderr, "thumbdeck: needs a Wayland desktop session\n");
 		return 1;
 	}
 	if ((typer = typer_open()) < 0)
@@ -3369,12 +3369,12 @@ int main(int argc, char **argv)
 	wl_display_roundtrip(display);
 	wl_display_roundtrip(display);
 	if (!compositor || !shm || !layer_shell) {
-		fprintf(stderr, "deckboard: this desktop lacks the layer-shell protocol\n");
+		fprintf(stderr, "thumbdeck: this desktop lacks the layer-shell protocol\n");
 		return 1;
 	}
 	if (sd_bus_open_user(&bus) < 0) {
 		bus = NULL;
-		fprintf(stderr, "deckboard: no D-Bus session\n");
+		fprintf(stderr, "thumbdeck: no D-Bus session\n");
 	}
 	layouts_start();
 	if (im && im_panel)
@@ -3447,7 +3447,7 @@ int main(int argc, char **argv)
 			show_first = false;
 			show();
 			if (!visible)
-				fprintf(stderr, "deckboard: Steam is running, use its own keyboard\n");
+				fprintf(stderr, "thumbdeck: Steam is running, use its own keyboard\n");
 		}
 		if (once && !visible && !releasing)
 			break;

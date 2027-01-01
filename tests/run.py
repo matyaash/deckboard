@@ -4,11 +4,11 @@ import os, shutil, signal, struct, subprocess, sys, tempfile, time
 
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.environ.get("DECKBOARD_BIN", os.path.join(ROOT, "build/deckboard"))
+BIN = os.environ.get("THUMBDECK_BIN", os.path.join(ROOT, "build/thumbdeck"))
 POINTER = os.path.join(ROOT, "build/test-pointer")
 SHOTS = os.path.join(ROOT, "build/shots")
 os.makedirs(SHOTS, exist_ok=True)
-T = tempfile.mkdtemp(prefix="deckboard-test-")
+T = tempfile.mkdtemp(prefix="thumbdeck-test-")
 os.chmod(T, 0o700)
 P = lambda n: os.path.join(T, n)
 
@@ -21,9 +21,9 @@ for row, first in (("1234567890-=", 2), ("qwertyuiop[]", 16), ("asdfghjkl;'`", 3
         NAMES[first + i] = ch
 
 env = dict(os.environ, XDG_RUNTIME_DIR=T, HOME=T, XDG_CONFIG_HOME=P("cfg"), WLR_BACKENDS="headless",
-           WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman", DECKBOARD_TEST_HID=P("hid"),
-           DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"), DECKBOARD_TEST_STEAM=P("steam"),
-           DECKBOARD_TEST_MOUSE=P("mouse"), DECKBOARD_TEST_IGNORE=str(os.getpid()))
+           WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER="pixman", THUMBDECK_TEST_HID=P("hid"),
+           THUMBDECK_TEST_KEYS=P("keys"), THUMBDECK_TEST_REPORTS=P("reports"), THUMBDECK_TEST_STEAM=P("steam"),
+           THUMBDECK_TEST_MOUSE=P("mouse"), THUMBDECK_TEST_IGNORE=str(os.getpid()))
 fails = 0
 
 def check(name, got, want):
@@ -36,8 +36,8 @@ class Desk:
     def __init__(self, layout="us", size="1280x800", scale="1", config="", group=None, variant="", pad=None):
         for n in ("keys", "reports", "steam", "hid", "mouse"):
             if os.path.exists(P(n)): os.unlink(P(n))
-        os.makedirs(P("cfg/deckboard"), exist_ok=True)
-        open(P("cfg/deckboard/config"), "w").write(config)
+        os.makedirs(P("cfg/thumbdeck"), exist_ok=True)
+        open(P("cfg/thumbdeck/config"), "w").write(config)
         if os.path.exists(P("pad")): os.unlink(P("pad"))
         os.mkfifo(P("hid" if pad is None else "pad")); os.mkfifo(P("mouse"))
         open(P("keys"), "w").close(); open(P("reports"), "w").close()
@@ -52,8 +52,8 @@ class Desk:
                   and any(f.startswith("wayland-") and not f.endswith(".lock") for f in os.listdir(T)))
         self.env = dict(env, WAYLAND_DISPLAY=[f for f in os.listdir(T) if f.startswith("wayland-") and not f.endswith(".lock")][0],
                         SWAYSOCK=P([f for f in os.listdir(T) if f.startswith("sway-ipc")][0]), XKB_DEFAULT_LAYOUT=layout, XKB_DEFAULT_VARIANT=variant)
-        if group is not None: self.env["DECKBOARD_TEST_GROUP"] = str(group)
-        if pad is not None: self.env.update(DECKBOARD_TEST_PAD=P("pad"), DECKBOARD_TEST_PAD_KIND=str(pad))
+        if group is not None: self.env["THUMBDECK_TEST_GROUP"] = str(group)
+        if pad is not None: self.env.update(THUMBDECK_TEST_PAD=P("pad"), THUMBDECK_TEST_PAD_KIND=str(pad))
         self.hid = os.open(P("hid" if pad is None else "pad"), os.O_RDWR)
         self.mouse = os.open(P("mouse"), os.O_RDWR)
         self.proc = subprocess.Popen([BIN, "daemon"], env=self.env, stderr=open(P("log"), "a"))
@@ -298,7 +298,7 @@ def test_steam_and_failures():
 
 def test_click_force():
     """With Steam the pads click only when pressed harder, so the usual force is learned without it."""
-    store = P(".local/share/deckboard/click-force"); os.makedirs(os.path.dirname(store), exist_ok=True)
+    store = P(".local/share/thumbdeck/click-force"); os.makedirs(os.path.dirname(store), exist_ok=True)
     def press(d, *steps):
         for f, click in steps:
             d.force = (f, 0); d.held = {"LCLICK"} if click else set(); d.send()
@@ -413,7 +413,7 @@ def test_dead_trackpads():
     check("a resting thumb is left alone", rub(1, False, far=.02), 0)
     check("dead trackpads are switched on again", rub(.8, False), 1)
     check("both settings are restored", d.reports()[-2:], ["8500", "8e00"])
-    check("and it is noted who did it", open(P("deckboard.state")).read().strip(), "hidden 0, revived 1, left off 0, last taken by systemsettings")
+    check("and it is noted who did it", open(P("thumbdeck.state")).read().strip(), "hidden 0, revived 1, left off 0, last taken by systemsettings")
     time.sleep(1); check("dead scrolling too", scroll(.8, False), 1); p.kill(); p.wait()
     time.sleep(1); check("also just after Settings was closed", rub(.8, False), 1)
     time.sleep(1); p = program("some-game", os.O_RDWR)
@@ -540,7 +540,7 @@ def test_sticks():
     check("sticks: a German row, with its extra key, is shared too", (found[0] | found[1], found[0] & found[1]), (set("zxcvbnm,./") | {"86"}, set())); d.close()
 
 def test_settings():
-    conf = lambda: open(P("cfg/deckboard/config")).read()
+    conf = lambda: open(P("cfg/thumbdeck/config")).read()
     G = (158, ROW[4]); SH = (90, ROW[3]); OX = lambda n, of: 333 + (n + .5) * 945 / of # a choice's place
     SX = lambda n: 116 + (n + .5) * 166; VX = lambda n: 614 + (n + .5) * 166
     d = Desk(config="# mine\nhaptics = 3 \npad_scale = 1.0\nhaptics=1"); d.chord(); d.keys()
@@ -579,7 +579,7 @@ def test_settings():
     d.pad("EAST"); check("settings: B then closes the keyboard", d.visible(), False); d.close()
 
 def test_themes():
-    conf = lambda: open(P("cfg/deckboard/config")).read(); top = 800 - 239
+    conf = lambda: open(P("cfg/thumbdeck/config")).read(); top = 800 - 239
     import re
     lum = lambda c: sum(k * (v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), ((c >> s & 255) / 255 for s in (16, 8, 0))))
     con = lambda a, b: (max(lum(a), lum(b)) + .05) / (min(lum(a), lum(b)) + .05); mix = lambda a, b, t: sum(round((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s for s in (16, 8, 0))
@@ -610,10 +610,10 @@ def test_window():
     """The window of the AppImage. Its work is done by a pretend script."""
     A = dict(NEXT=1, BACK=2, CLOSE=3, INSTALL=4, SAVE=5, KEEP=6, KDE=7, LOOK=8, TO_REMOVE=9, SETTINGS=10, INTRO=11, HOME=12, UPDATE=13, REMOVE=14, T_THEMES=15, T_SETTINGS=16)
     PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage", "update", "remove", "gone", "fetched", "themes", "editor"]; C = lambda s, n: 100 + s * 16 + n
-    d = Desk(); conf = P("cfg/deckboard/config"); os.makedirs(P("bin"), exist_ok=True)
+    d = Desk(); conf = P("cfg/thumbdeck/config"); os.makedirs(P("bin"), exist_ok=True)
     def script(name, text): open(P(name), "w").write("#!/bin/bash\n" + text); os.chmod(P(name), 0o755)
     script("bin/systemsettings", f'echo "$@" >"{P("kdepage")}"\n')
-    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], DECKBOARD_TEST_WINDOW=P("window"), DECKBOARD_SCRIPT=P("script"), PATH=P("bin") + ":" + os.environ["PATH"])
+    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], THUMBDECK_TEST_WINDOW=P("window"), THUMBDECK_SCRIPT=P("script"), PATH=P("bin") + ":" + os.environ["PATH"])
     ptr = subprocess.Popen([POINTER], env=e, stdin=subprocess.PIPE, text=True)
     def send(*l):
         for x in l: ptr.stdin.write(x + "\n"); ptr.stdin.flush(); time.sleep(.06)
@@ -660,7 +660,7 @@ def test_window():
     check("window: updates, then offers introduction and settings", (go("UPDATE", .5), did()[-1], go("INTRO"), go("NEXT"), go("HOME"), go("SETTINGS"), go("KEEP")), ("manage", "--install-only", "intro", "ways", "manage", "themes", "manage")); d.shot("window-updated"); go_end("CLOSE")
     w = start("update", "0.12.0"); check("window: Not now just closes", go_end("CLOSE"), 0); w = start("update", "99.0.0"); d.shot("window-older"); go_end("CLOSE")
     script("script", f'echo "$1" >>"{P("did")}"; sleep 1; echo "PROBLEM: something"; echo "Last step: pick it"\n'); w = start("now", "0.12.0"); check("window: installs at once after a download", (page(), did()[-1]), ("busy", "--install-only"))
-    d.msg('[title="Deckboard"]', "kill"); time.sleep(1.2); check("window: closing waits for the work", (w.poll(), page()), (None, "trouble")); check("window: says that it is not picked yet", go("HOME"), "manage"); d.shot("window-unpicked")
+    d.msg('[title="Thumbdeck Keyboard"]', "kill"); time.sleep(1.2); check("window: closing waits for the work", (w.poll(), page()), (None, "trouble")); check("window: says that it is not picked yet", go("HOME"), "manage"); d.shot("window-unpicked")
     check("window: Remove", (go("TO_REMOVE"), go("REMOVE", 1.4), did()[-1]), ("remove", "gone", "--remove")); d.shot("window-gone"); check("window: ends", go_end("CLOSE"), 0)
     script("script", "echo disk full; exit 1\n"); w = start(); go("NEXT"); check("window: failing to install", go("INSTALL", .5), "trouble"); d.shot("window-failed"); check("window: ends there", go_end("CLOSE"), 0)
     w = start(); w.terminate(); w.wait(); check("window: without a desktop it says so", subprocess.run([BIN, "window"], env=e | {"WAYLAND_DISPLAY": "none"}).returncode, 3)
@@ -681,8 +681,8 @@ def test_custom_themes():
             if m.body: clip[0] = m.body[0]; bus.send(new_method_return(m))
             else: bus.send(new_method_return(m, "s", (clip[0],)))
     threading.Thread(target=serve, daemon=True).start()
-    d = Desk(config="theme_left = abyss\ntheme_right = ember\n"); conf = P("cfg/deckboard/config"); open(P("script"), "w").write("#!/bin/bash\ntrue\n"); os.chmod(P("script"), 0o755)
-    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], DECKBOARD_TEST_WINDOW=P("window"), DECKBOARD_SCRIPT=P("script"), DBUS_SESSION_BUS_ADDRESS=addr)
+    d = Desk(config="theme_left = abyss\ntheme_right = ember\n"); conf = P("cfg/thumbdeck/config"); open(P("script"), "w").write("#!/bin/bash\ntrue\n"); os.chmod(P("script"), 0o755)
+    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], THUMBDECK_TEST_WINDOW=P("window"), THUMBDECK_SCRIPT=P("script"), DBUS_SESSION_BUS_ADDRESS=addr)
     ptr = subprocess.Popen([POINTER], env=e, stdin=subprocess.PIPE, text=True)
     def send(*l):
         for x in l: ptr.stdin.write(x + "\n"); ptr.stdin.flush(); time.sleep(.06)

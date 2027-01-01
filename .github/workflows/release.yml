@@ -27,11 +27,14 @@ jobs:
           python3 tests/setup.py
           packaging/make-dist.sh
           packaging/make-appimage.sh
-          python3 tests/appimage.py "dist/appimage-${{ steps.new.outputs.v }}/Deckboard-x86_64.AppImage"
+          python3 tests/appimage.py "dist/appimage-${{ steps.new.outputs.v }}/Thumbdeck-Keyboard-x86_64.AppImage"
       - if: steps.new.outputs.yes
         run: |
           v=${{ steps.new.outputs.v }}
           # the diary's entry for this version
           awk -v v="v$v" '/^20[0-9-]+  /{on = index($0, v " ") > 0} on' DEV_DIARY.txt >notes.txt
-          gh release create "v$v" --target "$GITHUB_SHA" --title "Deckboard $v" --notes-file notes.txt \
-            dist/appimage-"$v"/Deckboard-x86_64.AppImage* "dist/deckboard-$v.tar.gz"
+          # Versions up to 0.16.1 were called Deckboard and look for an update under that name.
+          cd dist/appimage-"$v"; old=Deckboard-x86_64.AppImage
+          cp Thumbdeck-Keyboard-x86_64.AppImage $old; zsyncmake -u $old $old; sha256sum $old >$old.sha256; cd ../..
+          gh release create "v$v" --target "$GITHUB_SHA" --title "Thumbdeck Keyboard $v" --notes-file notes.txt \
+            dist/appimage-"$v"/*.AppImage* "dist/thumbdeck-$v.tar.gz"

@@ -41,7 +41,7 @@ froze = []
 def report(who, since):
     say(f"FREEZE: {who} has not answered for {SLOW:.0f} s")
     kwin = process("kwin_wayland")
-    for n in ("systemsettings", "kwin_wayland", "deckboard", "plasma-keyboard", "plasmashell", "kded6"):
+    for n in ("systemsettings", "kwin_wayland", "thumbdeck", "plasma-keyboard", "plasmashell", "kded6"):
         if process(n): say("   ", state(process(n)))
     say("    KWin's own programs:", ", ".join(state(c) for c in cmd("pgrep", "-P", kwin).split()) if kwin else "-")
     for (asker, _), (t, dest, what) in sorted(pending.items(), key=lambda x: x[1][0]):
@@ -58,8 +58,8 @@ def watch(who, name, path, iface, prop):
         if t > SLOW: froze.append((who, t)); say(f"    {who} is back after {t:.0f} s")
         time.sleep(.5)
 
-def deckboard():
-    try: return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "deckboard.state")).read().strip()
+def thumbdeck():
+    try: return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "thumbdeck.state")).read().strip()
     except OSError: return "not running, or older than 0.5.1"
 def holders(pad):  # programs that have the controller open
     found = set()
@@ -90,7 +90,7 @@ def trackpad():
         try:
             if fds[1] in ready:
                 os.read(fds[1], 4096); first = since = None
-                if told: froze.append(("trackpads", now - told)); say(f"    The trackpads are back after {now - told:.1f} s. Deckboard: {deckboard()}")
+                if told: froze.append(("trackpads", now - told)); say(f"    The trackpads are back after {now - told:.1f} s. Thumbdeck: {thumbdeck()}")
                 told = False
             if fds[0] in ready: report = os.read(fds[0], 64)
         except OSError as e: say("The controls disappeared:", e); return
@@ -100,15 +100,15 @@ def trackpad():
         if not last: first = since = None
         last = x, y; first = first or last; since = since or now; moved = abs(x - first[0]) + abs(y - first[1])
         if not told and now - since > .7 and moved > 6000:
-            state = deckboard()
+            state = thumbdeck()
             if state.startswith("open"): first = since = None; continue  # then they move the keyboard's cursors
             told = since
-            say(f"FREEZE: the right trackpad is used but the mouse does not move. Deckboard: {state}; buttons and touch: {buttons:x}; the controller is open in: {holders(pad)}")
+            say(f"FREEZE: the right trackpad is used but the mouse does not move. Thumbdeck: {state}; buttons and touch: {buttons:x}; the controller is open in: {holders(pad)}")
 
 for tool in ("busctl", "dbus-monitor", "pgrep"):
     if not shutil.which(tool): sys.exit(f"needs {tool}")
 say("System:", cmd("sh", "-c", ". /etc/os-release; echo $PRETTY_NAME $VERSION_ID"), "| KWin:", cmd("kwin_wayland", "--version", t=5), "| Plasma Keyboard:", cmd("plasma-keyboard", "--version", t=5))
-say("Deckboard:", cmd(os.path.expanduser("~/.local/share/deckboard/current/deckboard"), "--version", t=5) or "-", "| picked:", os.path.basename(cmd("kreadconfig6", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod")) or "None")
+say("Thumbdeck:", cmd(os.path.expanduser("~/.local/share/thumbdeck/current/thumbdeck"), "--version", t=5) or "-", "| picked:", os.path.basename(cmd("kreadconfig6", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod")) or "None")
 threading.Thread(target=listen, daemon=True).start(); time.sleep(.5)
 threading.Thread(target=watch, args=("KWin", "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "available"), daemon=True).start()
 threading.Thread(target=watch, args=("System Settings", "org.kde.systemsettings", "/MainApplication", "org.qtproject.Qt.QCoreApplication", "applicationName"), daemon=True).start()

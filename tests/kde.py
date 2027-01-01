@@ -1,4 +1,4 @@
-"""Deckboard as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
+"""Thumbdeck as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
 Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages | --steam | --overview]
   --switch=deck,plasma,maliit,none  change the keyboard at random for a minute and look for freezes
   --switch=plasma --quit            ask one keyboard to end while KWin is frozen (PLASMA_KEYBOARD: which build)
@@ -15,16 +15,17 @@ args = [a for a in sys.argv[1:] if not a.startswith("--")]
 DIST = args[0]
 os.makedirs(os.path.join(ROOT, "build/shots"), exist_ok=True)
 SHOTS = tempfile.mkdtemp(prefix="kde-", dir=os.path.join(ROOT, "build/shots")) # own folder: runs may overlap
-T = tempfile.mkdtemp(prefix="deckboard-kde-"); os.chmod(T, 0o700)
+T = tempfile.mkdtemp(prefix="thumbdeck-kde-"); os.chmod(T, 0o700)
 P = lambda n: os.path.join(T, n)
 env = dict(os.environ, HOME=T, XDG_RUNTIME_DIR=T, XDG_CONFIG_HOME=P(".config"), XDG_CACHE_HOME=P(".cache"),
            XDG_CURRENT_DESKTOP="KDE", XDG_SESSION_TYPE="wayland", KDE_FULL_SESSION="true", KDE_SESSION_VERSION="6",
            XDG_MENU_PREFIX="plasma-", LIBGL_ALWAYS_SOFTWARE="1", KWIN_WAYLAND_NO_PERMISSION_CHECKS="1",
            LANG="C.UTF-8", LC_ALL="C.UTF-8", QT_QUICK_BACKEND="software",
-           DECKBOARD_TEST_HID=P("hid"), DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"),
-           DECKBOARD_TEST_STEAM=P("steam"), KWIN_IM_WAYLAND_DEBUG="1")
+           THUMBDECK_TEST_HID=P("hid"), THUMBDECK_TEST_KEYS=P("keys"), THUMBDECK_TEST_REPORTS=P("reports"),
+           THUMBDECK_TEST_STEAM=P("steam"), KWIN_IM_WAYLAND_DEBUG="1")
 for v in ("WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORM"): env.pop(v, None)
-if "--overview" in sys.argv: env["DECKBOARD_TEST_EFFECTS"] = "org.test.Effects"
+if "--overview" in sys.argv: env["THUMBDECK_TEST_EFFECTS"] = "org.test.Effects"
+env.update({k.replace("THUMBDECK", "DECKBOARD"): v for k, v in env.items() if k.startswith("THUMBDECK")}) # for versions up to 0.16.1
 fails = 0
 def check(name, got, want=True):
     global fails
@@ -49,8 +50,8 @@ def shot(name):
     return Image.open(f).convert("RGB")
 def drawn():  # the keyboard's own border colour along its bottom edge
     im = shot("kde-now"); return im.getpixel((300, im.height - 1)) == (0x23, 0x26, 0x2e)
-def pid():
-    try: p = int(open(P("deckboard.pid")).read()); return p if open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[0] != "Z" else 0
+def pid(name="thumbdeck"):
+    try: p = int(open(P(name + ".pid")).read()); return p if open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[0] != "Z" else 0
     except (OSError, ValueError): return 0
 def parent(p): return int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1])
 BITS = dict(B=5, X=6, A=7, STEAM=13, MENU=14, LTOUCH=19, LCLICK=17)
@@ -77,7 +78,7 @@ if LANGUAGES: layouts("us", "cz", "gr", "ua")
 # As Valve sets up the window of Steam's keyboard, plus a place that leaves the text field free
 os.makedirs(P(".config"), exist_ok=True)
 if "--steam" in sys.argv:
-    os.makedirs(P(".config/deckboard")); open(P(".config/deckboard/config"), "w").write("with_steam = 1\n")
+    os.makedirs(P(".config/thumbdeck")); open(P(".config/thumbdeck/config"), "w").write("with_steam = 1\n")
 open(P(".config/kwinrulesrc"), "w").write("""[General]
 count=1
 rules=1
@@ -111,19 +112,22 @@ try:
         subprocess.run(["kwriteconfig6", "--notify", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod", path], env=env, check=True)
         # kwriteconfig6 sometimes ends before its message is out, see pick() in setup.sh
         subprocess.run(["busctl", "--user", "emit", "/kwinrc", "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", "Wayland", "1", "11", *map(str, b"InputMethod")])
-    listing = P(".local/share/applications/deckboard-virtual-keyboard.desktop")
-    if len(args) > 1: # upgrade from an older version
-        subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); subprocess.run(["kbuildsycoca6"], env=env, capture_output=True); old = until(pid, 2) and pid()
-        if not old: # from 0.4.1 on it only runs when picked
-            select(listing); check("older version runs once picked", until(pid)); time.sleep(.5); old = pid()
+    listing = P(".local/share/applications/thumbdeck-virtual-keyboard.desktop")
+    if len(args) > 1: # upgrade from an older version; up to 0.16.1 it was called Deckboard
+        name = "deckboard" if os.path.exists(args[1] + "/deckboard") else "thumbdeck"; before = lambda: pid(name)
+        subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); subprocess.run(["kbuildsycoca6"], env=env, capture_output=True); old = until(before, 2) and before()
+        if not old: # it only runs when picked
+            select(listing.replace("thumbdeck-virtual", name + "-virtual")); check("older version runs once picked", until(before)); time.sleep(.5); old = before()
             r = subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
             check("upgrading while picked goes straight to the new one", until(lambda: pid() not in (0, old) and parent(pid()) == kwin.pid
-                  and os.path.realpath(f"/proc/{pid()}/exe").endswith(open(DIST + "/VERSION").read().strip() + "/deckboard")))
-            import glob; icon = P(".local/share/deckboard/current/deckboard.svg").encode("utf-16-be")
+                  and os.path.realpath(f"/proc/{pid()}/exe").endswith(open(DIST + "/VERSION").read().strip() + "/thumbdeck")))
+            import glob; icon = P(".local/share/thumbdeck/current/thumbdeck.svg").encode("utf-16-be")
             check("KDE's list of apps has the new icon", any(icon in open(f, "rb").read() for f in glob.glob(P(".cache/ksycoca6*"))))
+            check("nothing of the older one still runs", os.path.exists(f"/proc/{old}") and open(f"/proc/{old}/stat").read().rsplit(")", 1)[1].split()[0] != "Z", False)
+            check("and the one picked is ours", open(P(".config/kwinrc")).read().count("/thumbdeck-virtual-keyboard.desktop"), 1)
             select(""); check("and lets go of it", until(lambda: not pid()))
     print(subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
-    auto = P(".config/autostart/deckboard.desktop")
+    auto = P(".config/autostart/thumbdeck.desktop")
     time.sleep(1)
     if pid(): print("still there:", open(f"/proc/{pid()}/stat").read()[:60], open(f"/proc/{pid()}/cmdline").read(), os.path.realpath(f"/proc/{pid()}/exe"))
     check("not picked yet: it is off, the older one too", (pid(), os.path.exists(auto)), (0, False))
@@ -295,14 +299,14 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         steam_opens = lambda: subprocess.Popen(["xmessage", "-name", "steamwebhelper", "-title", title, "-geometry", "1280x330+0+440", "-bg", "#112233", "keys"], env=x11(), stderr=subprocess.DEVNULL)
         for title, how in (("Steam Input On-screen Keyboard", "by its title"), ("Klavesnice Steam", "by its shape, whatever the language")):
             skb = steam_opens()
-            if not until(lambda: "shows its keyboard" in open(P("deckboard.state")).read()): # what KWin makes of it
+            if not until(lambda: "shows its keyboard" in open(P("thumbdeck.state")).read()): # what KWin makes of it
                 subprocess.run("busctl --user call org.kde.KWin /KWin org.kde.KWin supportInformation | sed 's/\\\\n/\\n/g' | grep -i -A3 steam", shell=True, env=env)
             time.sleep(.5); touch(300, 130); check(f"Steam's keyboard is seen {how}: ours stays away", drawn(), False)
             for i in range(3): touch(640, 600); ev("k 34"); time.sleep(.2)
             check("typing on it does not open ours", drawn(), False); shot("kde-steam-keyboard")
             skb.terminate(); skb.wait(); time.sleep(.6); check("closing it does not open ours", drawn(), False)
             touch(300, 130); check("the next tap does", drawn())
-            skb = steam_opens(); check("Steam's opens: ours goes", until(lambda: open(P("deckboard.state")).read().startswith("hidden")))
+            skb = steam_opens(); check("Steam's opens: ours goes", until(lambda: open(P("thumbdeck.state")).read().startswith("hidden")))
             skb.terminate(); skb.wait(); time.sleep(.5)
         os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", (drawn(), until(grabbed)), (True, True))
         print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
@@ -392,7 +396,7 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     tap("B"); time.sleep(.3); check("B closes it", drawn(), False)
     kde_x(); check("KDE's own gamepad button opens it", until(grabbed) and until(drawn)); tap("B"); time.sleep(.3)
     pad(["STEAM"]); kde_x(); until(grabbed); pad(["X"]); pad((), ["X"]); pad((), ["STEAM"]); time.sleep(.3)
-    check("KDE and Deckboard reacting to the same press leaves it open", drawn())
+    check("KDE and Thumbdeck reacting to the same press leaves it open", drawn())
     app.terminate(); app.wait(); time.sleep(.6); pad(); check("closing the app closes it", (drawn(), grabbed()), (False, False))
     chord(); check("STEAM+X works with no text field", (drawn(), grabbed()), (True, True))
     idle = subprocess.Popen([os.path.join(ROOT, "build/test-idle")], env=env, stdout=open(P("idle"), "w"))
@@ -405,7 +409,7 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     pad(lx=.6); time.sleep(.2); check("moving again wakes it", seen(), ["idle", "active"])
     idle.terminate(); pad((), ["LTOUCH"]); chord()
 
-    p = pid(); r = subprocess.run([P(".local/share/deckboard/current/setup.sh"), "restart"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    p = pid(); r = subprocess.run([P(".local/share/thumbdeck/current/setup.sh"), "restart"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     check("restart does so inside KWin", until(lambda: pid() not in (0, p) and parent(pid()) == kwin.pid)); time.sleep(.5)
     p = pid(); select("")
     check("picking None turns it off", until(lambda: not pid())); time.sleep(1)
@@ -415,11 +419,11 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     open(rival, "w").write("[Desktop Entry]\nType=Application\nName=Rival\nExec=sleep 1000\nX-KDE-Wayland-VirtualKeyboard=true\n")
     select(rival); check("picking another keyboard while open closes it", until(lambda: not pid())); time.sleep(1)
     unheard_chord(); touch(300, 130); check("the other keyboard is left alone", (pid(), drawn()), (0, False))
-    D = P(".local/share/deckboard/current/deckboard")
+    D = P(".local/share/thumbdeck/current/thumbdeck")
     menu = subprocess.Popen([D, "toggle"], env=env, stdin=subprocess.DEVNULL)
     check("the app menu still shows it", until(drawn)); subprocess.run([D, "toggle"], env=env)
     check("once: closing it ends it", until(lambda: menu.poll() is not None and not pid())); check("cleanly", menu.returncode, 0)
-    setup = P(".local/share/deckboard/current/setup.sh")
+    setup = P(".local/share/thumbdeck/current/setup.sh")
     run = lambda *a: subprocess.run([setup, *a], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
     # KWin waits for a keyboard it stops: also when that has only just started
     select(listing); until(pid); time.sleep(.5); slow = 0
@@ -435,7 +439,7 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     check("disable stops it and takes it off the list", (until(lambda: not pid()), os.path.exists(listing)), (True, False))
     run("enable"); check("enable brings both back", (until(pid), os.path.exists(listing)), (True, True))
     print(run("uninstall")); rc = subprocess.run(["kreadconfig6", "--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod"], env=env, capture_output=True, text=True).stdout.strip()
-    check("uninstall stops it, unpicks it and removes it", (until(lambda: not pid()), rc, os.path.exists(P(".local/share/deckboard")), os.path.exists(listing)), (True, "", False, False))
+    check("uninstall stops it, unpicks it and removes it", (until(lambda: not pid()), rc, os.path.exists(P(".local/share/thumbdeck")), os.path.exists(listing)), (True, "", False, False))
     subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); select(listing)
     check("it can be installed again", until(pid)); time.sleep(.5)
     p = pid(); kwin.terminate()
@@ -446,6 +450,6 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
 finally:
     for p in (kwin, sway):
         if p.poll() is None: p.kill()
-    for f in ("kwin.log", ".local/share/deckboard/log", "app.log"):
+    for f in ("kwin.log", ".local/share/thumbdeck/log", "app.log"):
         if fails and os.path.exists(P(f)): print("==", f); print("".join(l for l in open(P(f), errors="replace") if not l.startswith("["))[-1800:])
 print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))

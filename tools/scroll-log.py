@@ -31,17 +31,17 @@ def holders(pad):  # programs that have the controller open
             if os.readlink(fd) == pad and fd.split("/")[2] != str(os.getpid()): found.add(open(f"/proc/{fd.split('/')[2]}/comm").read().strip())
         except OSError: pass
     return ", ".join(sorted(found)) or "nobody"
-def deckboard():
-    try: return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "deckboard.state")).read().strip()
+def thumbdeck():
+    try: return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "thumbdeck.state")).read().strip()
     except OSError: return "not running"
 def around(pad):
-    state = deckboard()
-    return f"Deckboard: {state}; Steam {'runs' if cmd('pgrep', '-x', 'steam') else 'is off'}; the controller is open in: {holders(pad)}"
+    state = thumbdeck()
+    return f"Thumbdeck: {state}; Steam {'runs' if cmd('pgrep', '-x', 'steam') else 'is off'}; the controller is open in: {holders(pad)}"
 
 names = nodes()
 if None in names: raise SystemExit(f"Cannot find all of the Deck's controls: {names}")
 fds = [os.open(n, os.O_RDONLY | os.O_NONBLOCK) for n in names]
-say("Deckboard:", cmd(os.path.expanduser("~/.local/share/deckboard/current/deckboard"), "--version") or "-", "|", around(names[0]))
+say("Thumbdeck:", cmd(os.path.expanduser("~/.local/share/thumbdeck/current/thumbdeck"), "--version") or "-", "|", around(names[0]))
 say("Watching. Scroll as usual. When something goes wrong, remember the time. To stop, just close this window.")
 buttons, lx, ly, sx, sy = 0, 0, 0, 0, 0
 held, swipe, arrows, swipes = set(), None, 0, 0
@@ -51,7 +51,7 @@ def end():
         swipes += 1
         say(f"left trackpad: swipe of {time.time() - swipe['t']:.1f} s, {swipe['wheel']} mouse reports, {swipe['arrows']} arrow keys, "
             f"turned {swipe['turns']} times, left stick up to {swipe['stick'] / 327.67:.0f} %{' and touched' if swipe['rest'] else ''}; "
-            f"Steam {'runs' if cmd('pgrep', '-x', 'steam') else 'is off'}, Deckboard {deckboard().split(' ')[0].replace('not', 'not running')}")
+            f"Steam {'runs' if cmd('pgrep', '-x', 'steam') else 'is off'}, Thumbdeck {thumbdeck().split(' ')[0].replace('not', 'not running')}")
     swipe = None
 try:
     while True:

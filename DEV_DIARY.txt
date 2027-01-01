@@ -1,4 +1,5 @@
-DECKBOARD - DEV DIARY
+THUMBDECK KEYBOARD - DEV DIARY
+(called Deckboard until version 0.16.1, and in the entries up to then)
 
 Key decisions and discoveries, and why. Newest entry at the bottom.
 Add an entry whenever a choice is made or something surprising is learned.
@@ -1108,3 +1109,21 @@ DECISIONS
 - Flathub: not a good fit. Its sandbox is in the way of a keyboard, and it may refuse
   AI-written code. AppImage catalog: tests on X11 and the oldest Ubuntu LTS, so no.
 - AUR: the best place for CachyOS. Needs an account of the user.
+
+
+2027-01-01  v0.17.0  Deckboard is now Thumbdeck Keyboard
+--------------------------------------------------------
+- Why: "Deckboard" is an older, better known app (control a PC from a phone), so nobody
+  would have found this one. The user wanted to keep the link to the Steam Deck ("Sofa" and
+  "Lounge" lean too much to home theater) and added "Keyboard", like "Plasma Keyboard".
+- Full name where people see it. Short name "thumbdeck" for the command and the folders.
+  Repository: thumbdeck-keyboard.
+- Updating takes over settings, themes, the learned click force and the choice in KDE's
+  list, and removes Deckboard. The only difference in the keyboard itself is the name.
+- Old versions look for an update under the old file name. So a release also holds the same
+  file as Deckboard-x86_64.AppImage. TO REMOVE ONE DAY: that step in release.yml, once the
+  user's devices are updated.
+- GitHub forwards the old address, but only as long as the user makes no new repository
+  called "deckboard".
+- GOING BACK to a Deckboard: first Remove in the window, then open the old AppImage. It
+  does not know the new name, so otherwise both would be installed.

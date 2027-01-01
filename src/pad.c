@@ -177,7 +177,7 @@ static int find_js(int event)
 	return n;
 }
 
-static const char *test_pad(void) { return getenv("DECKBOARD_TEST_PAD"); }
+static const char *test_pad(void) { return getenv("THUMBDECK_TEST_PAD"); }
 
 static void pad_open(struct pad *p)
 {
@@ -195,14 +195,14 @@ static void pad_open(struct pad *p)
 		if (p->fd < 0)
 			return;
 		if (ioctl(p->fd, EVIOCGRAB, 1) < 0)
-			fprintf(stderr, "deckboard: another program holds the gamepad: %s\n", strerror(errno));
+			fprintf(stderr, "thumbdeck: another program holds the gamepad: %s\n", strerror(errno));
 		read_state(p);
 		return;
 	}
 	int js = find_js(p->event);
 	if (js < 0) {
 		if (!p->no_js_told && !rescan)
-			fprintf(stderr, "deckboard: no joystick device for this gamepad (joydev), "
+			fprintf(stderr, "thumbdeck: no joystick device for this gamepad (joydev), "
 					"its buttons cannot open the keyboard\n");
 		p->no_js_told |= !rescan;
 		return;
@@ -254,7 +254,7 @@ static void scan(void)
 		closedir(d);
 	if (test_pad()) {
 		if (!list[0].used) {
-			const char *v = getenv("DECKBOARD_TEST_PAD_KIND");
+			const char *v = getenv("THUMBDECK_TEST_PAD_KIND");
 			list[0] = (struct pad){.used = true, .fd = -1, .kind = v ? atoi(v) : KIND_XBOX};
 			for (int i = 0; i < ABS_CNT; i++)
 				list[0].abs[i] = i == ABS_Z || i == ABS_RZ ? (struct input_absinfo){.maximum = 255}
