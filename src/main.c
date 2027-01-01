@@ -865,6 +865,34 @@ static void grips(uint64_t down)
 	esc_grip = esc;
 }
 
+/* A gamepad's sticks, see stick_update(). */
+static struct stick {
+	bool on, touch;		/* in use; and it is what moves the cursor */
+	bool muted;		/* the D-pad took over, until the stick is moved again */
+	double x, y, r;
+	double mx, my;		/* where it was when muted */
+	int64_t far, until, moved;
+} sticks[2];
+static int64_t sticks_due;
+
+/* A stick is less precise than a trackpad. Nothing is beyond the outermost key of a row, so
+ * that gets only the last bit of the way, and the smaller keys share all the rest. */
+static double stick_x(int id, double x, double py)
+{
+	const double end = .9;
+	bool left = id == S_LEFT;
+	double inner = panel_w * (left ? .51 : .46), edge = left ? panel_w : 0;
+	for (int i = 0; i < NKEYS; i++) {
+		struct key *k = &keys[i];
+		if (shown(k) && py >= k->y - 1 && py < k->y + ROW_H)
+			edge = left ? fmin(edge, k->x + k->width) : fmax(edge, k->x);
+	}
+	double out = left ? -x : x, border = left ? 0 : panel_w; /* out: 1 is the outer end */
+	if (out > end)
+		return edge + (border - edge) * (out - end) / (1 - end);
+	return inner + (edge - inner) * (out + 1) / (end + 1);
+}
+
 static void pad_update(int id, bool touch, double x, double y)
 {
 	struct slot *s = &slots[id];
@@ -876,6 +904,8 @@ static void pad_update(int id, bool touch, double x, double y)
 		/* stay a hair inside so the edges still hit the outer keys */
 		double px = fmax(lo + 2, fmin(lo + w * (1 + x) / 2, lo + w - 4));
 		double py = fmax(4, fmin(PANEL_H * (1 - y) / 2., PANEL_H - 2));
+		if (sticks[id - S_LEFT].touch && !s->nvar)
+			px = fmax(2, fmin(stick_x(id, x, py), panel_w - 4));
 		if (px != s->x || py != s->y || !s->hover)
 			slot_move(s, px, py);
 	} else if (s->active) {
@@ -902,10 +932,6 @@ static void click(struct slot *s, int pad, int trigger, uint64_t pressed, uint64
 	if (released & B(trigger) && *trigger_is_click)
 		slot_up(s);
 }
-
-/* A gamepad's sticks, see stick_update(). */
-static struct stick { bool on; double x, y, r; int64_t far, until; } sticks[2];
-static int64_t sticks_due;
 
 static void controller_visible(void)
 {
@@ -1255,6 +1281,11 @@ static void stick_update(struct stick *s, double x, double y)
 	if (s->r > .3) /* until just now */
 		s->far = now;
 	s->r = r;
+	if (s->muted) {
+		if (visible && r >= .1 && hypot(x - s->mx, y - s->my) < .25)
+			return;
+		s->muted = false;
+	}
 	if (!visible || r < (s->on ? .1 : .18)) {
 		if (s->on && !s->until)
 			s->until = now - s->far < 80 ? now : now + 500;
@@ -1276,6 +1307,7 @@ static void stick_update(struct stick *s, double x, double y)
 	/* like on a short string, so that a thumb's trembling does not change the key */
 	double d = hypot(x - s->x, y - s->y), slack = .03;
 	if (d > slack) {
+		s->moved = now;
 		s->x += (x - s->x) * (d - slack) / d;
 		s->y += (y - s->y) * (d - slack) / d;
 	}
@@ -1288,13 +1320,25 @@ static void combine(void)
 	if (cfg.sticks) {
 		stick_update(&sticks[0], pads.sx, pads.sy);
 		stick_update(&sticks[1], pads.rx, pads.ry);
+		/* A stick may not come to rest quite in the middle, but the D-pad is always meant.
+		 * So it takes over, from the key where the cursor is. */
+		if (visible && pads.buttons & (B(BI_UP) | B(BI_DOWN) | B(BI_LEFT) | B(BI_RIGHT))) {
+			int last = sticks[1].on && (!sticks[0].on || sticks[1].moved > sticks[0].moved);
+			if (sticks[last].on && slots[S_LEFT + last].hover)
+				focus = slots[S_LEFT + last].hover;
+			for (int i = 0; i < 2; i++)
+				sticks[i] = (struct stick){.muted = true, .mx = i ? pads.rx : pads.sx, .my = i ? pads.ry : pads.sy};
+		}
+		sticks[0].touch = sticks[1].touch = false;
 		if (sticks[0].on && !(deck.buttons & B(BI_LPAD_TOUCH))) {
 			deck.buttons |= B(BI_LPAD_TOUCH);
+			sticks[0].touch = true;
 			deck.lx = sticks[0].x / cfg.pad_scale;
 			deck.ly = sticks[0].y / cfg.pad_scale;
 		}
 		if (sticks[1].on && !(deck.buttons & B(BI_RPAD_TOUCH))) {
 			deck.buttons |= B(BI_RPAD_TOUCH);
+			sticks[1].touch = true;
 			deck.rx = sticks[1].x / cfg.pad_scale;
 			deck.ry = sticks[1].y / cfg.pad_scale;
 		}

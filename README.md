@@ -85,6 +85,9 @@ Several can be connected at once. The keys show the names of the gamepad used la
 | Menu | Options | move between bottom and top |
 | B | circle | close |
 
+The outermost key of each row takes only the last bit of a stick's way, so the smaller keys get more room.
+The D-pad always takes over from a stick, starting at the key its cursor is on.
+
 Let a stick go and its cursor is gone at once. For the keys in the middle, nudge it lightly: the cursor
 then stays there for a moment. With the left stick, A presses the key too. `sticks = 0` brings back the
 single highlight, moved by the left stick as by the D-pad.

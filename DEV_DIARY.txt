@@ -667,3 +667,20 @@ DISCOVERIES
 
 STILL OPEN
 - All numbers (80 ms, half a second, slack) are guesses until tried with a real stick.
+
+
+2027-01-01  v0.10.1  Sticks: more room for the letters, and the D-pad wins
+--------------------------------------------------------------------------
+- From the user, with the real Xbox controller: typing with both sticks works. But it
+  takes much precision, and a stick that has not quite come to rest blocks the D-pad.
+  Detecting the end of a movement better is not worth the effort (the user).
+- IDEA of the user: the keys at the sides (Tab, Caps, Shift, Backspace, Enter, ...) can rely
+  on the stick being at its very end. Enter alone took a fifth of the right stick's way.
+
+DECISIONS
+- The outermost key of each row gets the last 5 % of the way, the others share the rest.
+  The two halves also overlap less. Letters get 20 to 40 % more room, depending on the
+  row. Only for sticks: the Deck's trackpads work as in Steam.
+- The D-pad ends both sticks' cursors and goes on from the key the last one was on. A
+  stick counts again once it is clearly moved or has been back in the middle. We can be
+  sure about a D-pad press, not about a stick's movement.
