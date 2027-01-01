@@ -13,7 +13,7 @@ optdepends=('kwin: opens it for text fields, when picked as virtual keyboard'
             'plasma-keyboard: longer lists of accents when a key is held')
 install=$pkgname.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('4edb7e240a87ad0e5872224bcb612fcd7d52117f7b7749b5e41e787e1ecca4b3')
 
 build() {
   cd "$pkgname-$pkgver"
