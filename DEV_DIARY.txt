@@ -1218,3 +1218,21 @@ DECISIONS
 - User: the previews are better with Shift pressed, as its color then shows on both sides.
   Always Shift, also for one theme, so there is one rule. The small cards match.
 - In the editor a click on Shift in the preview now chooses the highlight; it was Caps.
+
+
+2027-01-01  IDEA, not built: switch Steam's layout while the keyboard is open
+-----------------------------------------------------------------------------
+- User's idea: Steam's default desktop layout is said to have two action sets, "Desktop" and
+  "Gamepad". Use the second one while the keyboard is open, so Steam stops clicking and
+  moving the mouse.
+- Steam's own keyboard does something like it (SetKeyboardActionset in Steam's interface
+  code), but that call is internal. An action set is switched by a button in the layout; no
+  way found for another program to do it.
+- But there is steam://forceinputappid/ID: it makes Steam use the layout of another app,
+  and ID 0 ends that. Reported to work on Linux in ValveSoftware/steam-for-linux#13851.
+  769 is Steam's own interface (Alia5/SISR#112).
+- Risks: if we crash, the forced layout stays (Alia5/SISR#56); ID 0 may not take effect at
+  once (#112, Windows); unknown how long the switch takes; never while a game runs.
+- Would give: triggers, buttons, sticks and perhaps Xbox and PS controllers with Steam on.
+- NEXT: the user tries it by hand on the Deck. Build only if that works well, as use next to
+  Steam is not the main goal.
