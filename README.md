@@ -9,6 +9,9 @@ keyboard: Steam's while Steam is running, otherwise this one.
 It is a small native program written from scratch. It contains no Valve code or artwork. If Steam is
 installed, its font is loaded from your own Steam folder.
 
+**Made with AI:** the ideas, the design decisions and the testing on real devices are by matyaash; the code was written
+by Claude, an AI assistant. The [dev diary](DEV_DIARY.txt) tells what was decided and why.
+
 ## Install
 
 Needs SteamOS 3.8 or newer, or another recent Linux with KDE Plasma 6 on Wayland. No root and no changes to the system partition.

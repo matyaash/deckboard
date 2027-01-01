@@ -1097,3 +1097,14 @@ DECISIONS
   then Steam, System and Deckboard's own; at the bottom the palettes of others.
 - "Left hand, Both hands, Right hand", with both in the middle, as on the keyboard itself.
   With "Both hands" first, it was hard to see that the other two are its halves.
+
+
+2027-01-01  Getting it to more people (being discussed)
+-------------------------------------------------------
+- The user also wants it for a home theater PC with CachyOS, and for others to find it.
+- The name is a problem: "Deckboard" is an older, known app (control a PC from a phone),
+  on GitHub and in the AUR. Other names are being looked at. Nothing is renamed yet.
+- DECISION (user): say openly that it was made with AI. It is in the README now.
+- Flathub: not a good fit. Its sandbox is in the way of a keyboard, and it may refuse
+  AI-written code. AppImage catalog: tests on X11 and the oldest Ubuntu LTS, so no.
+- AUR: the best place for CachyOS. Needs an account of the user.
