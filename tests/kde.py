@@ -112,12 +112,14 @@ try:
         subprocess.run(["busctl", "--user", "emit", "/kwinrc", "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", "Wayland", "1", "11", *map(str, b"InputMethod")])
     listing = P(".local/share/applications/deckboard-virtual-keyboard.desktop")
     if len(args) > 1: # upgrade from an older version
-        subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); old = until(pid, 2) and pid()
+        subprocess.run([args[1] + "/setup.sh"], env=env, capture_output=True, stdin=subprocess.DEVNULL); subprocess.run(["kbuildsycoca6"], env=env, capture_output=True); old = until(pid, 2) and pid()
         if not old: # from 0.4.1 on it only runs when picked
             select(listing); check("older version runs once picked", until(pid)); time.sleep(.5); old = pid()
             r = subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
             check("upgrading while picked goes straight to the new one", until(lambda: pid() not in (0, old) and parent(pid()) == kwin.pid
                   and os.path.realpath(f"/proc/{pid()}/exe").endswith(open(DIST + "/VERSION").read().strip() + "/deckboard")))
+            import glob; icon = P(".local/share/deckboard/current/deckboard.svg").encode("utf-16-be")
+            check("KDE's list of apps has the new icon", any(icon in open(f, "rb").read() for f in glob.glob(P(".cache/ksycoca6*"))))
             select(""); check("and lets go of it", until(lambda: not pid()))
     print(subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
     auto = P(".config/autostart/deckboard.desktop")

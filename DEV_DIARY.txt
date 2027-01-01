@@ -747,3 +747,15 @@ STILL OPEN
 - Ours is still a keyboard, with the two cursors on it, one for each thumb. The menu entries
   name the file directly: KDE accepts that, and uninstalling has nothing more to clean up.
 - The pictures in the README come from the tests, not from anybody's desktop.
+
+
+2027-01-01  v0.11.2  The new icon really shows up
+-------------------------------------------------
+- From the user: after updating to 0.11.1 the new icon was neither in KDE's list of virtual
+  keyboards nor in the app list, not even after a restart.
+- CAUSE: KDE keeps a database of all menu entries and rebuilds it when the folder they are in
+  changes. The installer wrote the new text into the existing files, which leaves the folder
+  as it was. My test of the icon had rebuilt the database by hand, and so hid this.
+- Now the entries are replaced by new files, and the installer asks KDE to rebuild.
+- Shift and Enter on the triggers while Steam runs: the user decided to leave that as it is.
+  Steam uses them as mouse buttons, and Deckboard cannot keep them from it.

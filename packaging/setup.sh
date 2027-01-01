@@ -9,7 +9,9 @@ menu=$HOME/.local/share/applications/deckboard.desktop
 listing=$HOME/.local/share/applications/deckboard-virtual-keyboard.desktop
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/deckboard/config
 
-write() { mkdir -p "$(dirname "$1")"; cat >"$1"; } # write stdin to $1
+# Write stdin to $1, as a new file: KDE does not notice when an existing menu entry is changed.
+write() { mkdir -p "$(dirname "$1")"; cat >"$1.new"; mv -f -- "$1.new" "$1"; }
+refresh() { ! command -v kbuildsycoca6 >/dev/null || kbuildsycoca6 >/dev/null 2>&1 || true; } # KDE's list of apps
 stop() { [ -x "$base/current/deckboard" ] && "$base/current/deckboard" quit 2>/dev/null || true; sleep .3; }
 vk() { busctl --user get-property org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard "$1" 2>/dev/null; }
 pick() {
@@ -65,6 +67,7 @@ uninstall() {
 	rm -f -- "$menu" "$listing" "$conf"
 	rmdir -- "$(dirname "$conf")" 2>/dev/null || true
 	rm -rf -- "$base"
+	refresh
 	echo "Deckboard, its settings are removed."
 	if [ -e /etc/udev/rules.d/60-deckboard.rules ] || [ -e /etc/modules-load.d/deckboard.conf ]; then
 		echo "The permission you gave it is still there. To take it back:"
@@ -126,6 +129,7 @@ Icon=$base/current/deckboard.svg
 Categories=Utility;Accessibility;
 EOF
 	list_in_settings
+	refresh
 	stop
 	ln -sfn "versions/$v" "$base/current"
 	start
@@ -139,8 +143,8 @@ EOF
 	;;
 restart) stop; start ;; # after changing the settings file by hand
 check) check ;;
-disable) stop; rm -f -- "$listing"; echo "Deckboard is off and will not start by itself. It is still installed. Turn on again: setup.sh enable" ;;
-enable) list_in_settings; start; if ! on_kde || selected; then echo "Deckboard is on."; else echo "Deckboard is on the list again: System Settings > Keyboard > Virtual Keyboard."; fi ;;
+disable) stop; rm -f -- "$listing"; refresh; echo "Deckboard is off and will not start by itself. It is still installed. Turn on again: setup.sh enable" ;;
+enable) list_in_settings; refresh; start; if ! on_kde || selected; then echo "Deckboard is on."; else echo "Deckboard is on the list again: System Settings > Keyboard > Virtual Keyboard."; fi ;;
 uninstall) uninstall ;;
 *) echo "usage: setup.sh [install|restart|check|disable|enable|uninstall]"; exit 2 ;;
 esac
