@@ -815,3 +815,10 @@ STILL OPEN
   its three swipes were probably typing on Deckboard. The user also saw the direction change in mid-scroll.
 - The recorder now also notes, for every swipe, Steam, Deckboard, turns of the thumb and the
   left stick, and needs no Ctrl+C.
+- From the user: it only happens while Steam runs. Second recording, with Deckboard switched
+  off (setup.sh disable): still there. So it is NOT Deckboard. 18 swipes, no arrow keys from
+  the Deck's own controls, left stick not touched (that guess was wrong), and only Steam had
+  the controller open.
+- New clue: scrolling over a text box pasted the copied text, 9 times. Likely cause, not
+  confirmed: Steam's desktop layout has a middle click on pressing the left trackpad, and on
+  Linux a middle click pastes. Nothing to change in Deckboard.
