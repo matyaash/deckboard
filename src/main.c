@@ -52,7 +52,7 @@ enum { PANEL_MAX_W = 1280, CAP_H = 44, ROW_H = 47, ROWS = 5, PANEL_H = ROWS * RO
 
 /* ---------- timing (ms) ---------- */
 enum { QUIT_TIME = 1000, LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NAV_REPEAT = 120, FLASH = 300,
-       FIELD_CHANGE = 150, ACTIVITY = 2000, SAME_PRESS = 600 };
+       FIELD_CHANGE = 150, OVERVIEW_LOOK = 200, OVERVIEW_AFTER = 500, ACTIVITY = 2000, SAME_PRESS = 600 };
 
 /* ---------- config ---------- */
 static struct {
@@ -2579,11 +2579,51 @@ static void panel_drawn(void *d, struct wl_callback *cb, uint32_t t)
 }
 static const struct wl_callback_listener panel_cb_listener = {panel_drawn};
 
+/* KDE's Overview (a corner of the screen opens it) moves the focus away from a text field
+ * and back again. KWin may then ask for the keyboard, once in a shrunken desktop and once
+ * more afterwards, though nobody touched the field. KWin sends no signal about it, so this
+ * asks when the focus moves, and goes on asking while the Overview is open. */
+static int64_t overview_at, overview_due;	/* last seen open; when to look again */
+static void field_open(void);
+static int overview_reply(sd_bus_message *m, void *opening, sd_bus_error *e)
+{
+	(void)e;
+	const char *name;
+	bool open = false;
+	if (!sd_bus_message_is_method_error(m, NULL) && sd_bus_message_enter_container(m, 'v', "as") > 0 &&
+	    sd_bus_message_enter_container(m, 'a', "s") > 0)
+		while (sd_bus_message_read(m, "s", &name) > 0)
+			open |= !strcmp(name, "overview") || !strcmp(name, "windowview");
+	int64_t now = now_ms();
+	overview_due = open ? now + OVERVIEW_LOOK : 0;
+	if (open)
+		overview_at = now;
+	if (open && panel)
+		hide();
+	else if (opening && (!overview_at || now > overview_at + OVERVIEW_AFTER))
+		field_open();
+	return 0;
+}
+
+static bool ask_overview(bool opening)
+{
+	const char *t = getenv("DECKBOARD_TEST_EFFECTS");
+	return bus && sd_bus_call_method_async(bus, NULL, t ? t : "org.kde.KWin", "/Effects",
+			"org.freedesktop.DBus.Properties", "Get", overview_reply, opening ? &overview_at : NULL,
+			"ss", "org.kde.kwin.Effects", "activeEffects") >= 0;
+}
+
 /* A text field wants input. KWin repeats this when it is tapped again. */
 static void field_ready(void)
 {
 	field_gone = 0;
-	if (surface || panel || stay_away() || steam_keyboard)
+	if (!surface && !panel && !ask_overview(true))
+		field_open();
+}
+
+static void field_open(void)
+{
+	if (!im_ctx || surface || panel || stay_away() || steam_keyboard)
 		return;
 	struct output *o = outputs;
 	while (o < outputs + sizeof outputs / sizeof *outputs && !o->wl)
@@ -2627,6 +2667,7 @@ static void im_activate(void *d, struct zwp_input_method_v1 *m, struct zwp_input
 	(void)d, (void)m;
 	im_ctx = c;
 	zwp_input_method_context_v1_add_listener(c, &ctx_listener, NULL);
+	ask_overview(false);
 }
 static void im_deactivate(void *d, struct zwp_input_method_v1 *m, struct zwp_input_method_context_v1 *c)
 {
@@ -2635,6 +2676,7 @@ static void im_deactivate(void *d, struct zwp_input_method_v1 *m, struct zwp_inp
 		im_ctx = NULL;
 		if (panel) /* wait a moment: Tab goes straight to the next field */
 			field_gone = now_ms() + FIELD_CHANGE;
+		ask_overview(false);
 	}
 	if (c)
 		zwp_input_method_context_v1_destroy(c);
@@ -3351,6 +3393,10 @@ int main(int argc, char **argv)
 			if (panel)
 				hide();
 		}
+		if (overview_due && now >= overview_due) {
+			overview_due = 0;
+			ask_overview(false);
+		}
 		if (visible && grabbed && now >= grab_time + 1000) {
 			deck_grab(hid);
 			grab_time = now;
@@ -3381,6 +3427,7 @@ int main(int argc, char **argv)
 
 		int timeout = until(steam_check, -1, now);
 		timeout = until(field_gone, timeout, now_ms());
+		timeout = until(overview_due, timeout, now_ms());
 		if (visible) {
 			for (int i = 0; i < NSLOTS; i++)
 				timeout = until(slots[i].due, timeout, now);

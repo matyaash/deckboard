@@ -937,3 +937,26 @@ DECISIONS
   Tablet, and Mouse": opens again.
 - So no change in Deckboard. KDE does not tell a keyboard why a field got the focus (click or
   return), so it could only guess, and would then ignore a setting the user chose.
+
+
+2027-01-01  v0.13.3  The keyboard stays closed around KDE's Overview
+--------------------------------------------------------------------
+- From the user, with a second video: with the cursor in a text field, the top left corner
+  brought a closed keyboard back. In the Overview it was drawn inside the small picture of
+  the desktop, while it held the trackpads. That makes no sense there.
+- Confirmed by the video: a trackpad click opens the keyboard, so KDE's setting includes the
+  mouse. That is useful to the user, so turning it off is not the answer.
+- Not the Overview's search field, as first thought: without an active text field in the
+  app, no keyboard came up.
+
+DECISIONS
+- Before opening for a text field, Deckboard asks KWin (D-Bus, activeEffects) whether the
+  Overview or Present Windows is open. If so, and for half a second afterwards, it stays
+  closed. If it was open for a text field, it closes.
+- KWin has no signal for this. So it asks when the focus moves, and every 0.2 s while the
+  Overview is open. Nothing runs the rest of the time.
+- Switching windows in other ways still follows KDE's setting. STEAM + X is not affected.
+
+STILL OPEN
+- The real Overview can't run on the test machine. The test moves the focus for real, and a
+  stand-in says that the Overview is open (tests/kde.py --overview).

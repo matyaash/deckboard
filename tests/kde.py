@@ -1,5 +1,5 @@
 """Deckboard as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
-Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages | --steam]
+Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages | --steam | --overview]
   --switch=deck,plasma,maliit,none  change the keyboard at random for a minute and look for freezes
   --switch=plasma --quit            ask one keyboard to end while KWin is frozen (PLASMA_KEYBOARD: which build)
 Needs kwin_wayland 6, systemsettings, qml6, kwriteconfig6, busctl, python3-jeepney, python3-pil, sway and grim."""
@@ -24,6 +24,7 @@ env = dict(os.environ, HOME=T, XDG_RUNTIME_DIR=T, XDG_CONFIG_HOME=P(".config"), 
            DECKBOARD_TEST_HID=P("hid"), DECKBOARD_TEST_KEYS=P("keys"), DECKBOARD_TEST_REPORTS=P("reports"),
            DECKBOARD_TEST_STEAM=P("steam"), KWIN_IM_WAYLAND_DEBUG="1")
 for v in ("WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORM"): env.pop(v, None)
+if "--overview" in sys.argv: env["DECKBOARD_TEST_EFFECTS"] = "org.test.Effects"
 fails = 0
 def check(name, got, want=True):
     global fails
@@ -304,6 +305,31 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
             skb = steam_opens(); check("Steam's opens: ours goes", until(lambda: open(P("deckboard.state")).read().startswith("hidden")))
             skb.terminate(); skb.wait(); time.sleep(.5)
         os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", (drawn(), until(grabbed)), (True, True))
+        print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
+    if "--overview" in sys.argv:
+        # KDE's Overview needs a graphics card, so this only says that it is open; the focus moves for real
+        from jeepney import MessageType, new_method_return
+        effects, e = [], open_dbus_connection(); e.send_and_get_reply(new_method_call(DBusAddress("/org/freedesktop/DBus", "org.freedesktop.DBus", "org.freedesktop.DBus"), "RequestName", "su", ("org.test.Effects", 4)))
+        def serve():
+            while True:
+                m = e.receive()
+                if m.header.message_type == MessageType.method_call: e.send(new_method_return(m, "v", (("as", list(effects)),)))
+        threading.Thread(target=serve, daemon=True).start()
+        subprocess.run(["busctl", "--user", "set-property", "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "mode", "i", "2"], env=env, check=True) # a mouse click opens it too
+        open(P("b.qml"), "w").write('import QtQuick; import QtQuick.Window\nWindow { visible: true; width: 500; height: 200; TextInput { focus: true; anchors.fill: parent } }')
+        def click(): ev("m 700 400", "m 300 130", "c"); time.sleep(.8); return drawn()
+        def trip(open_, closed=True): # the focus goes elsewhere and comes back
+            if open_: effects.append("overview")
+            b = subprocess.Popen(["qml6", P("b.qml")], env=env, stderr=subprocess.DEVNULL); time.sleep(2.2); there = drawn()
+            if there and closed: tap("B"); time.sleep(.3)
+            time.sleep(.3); effects.clear(); b.terminate(); b.wait(); time.sleep(1.2); return there, drawn(), prop("visible")
+        check("a click opens it, with this setting", click()); tap("B"); time.sleep(.3)
+        check("another window: KDE opens it there and back again", trip(False), (True, True, True)); tap("B"); time.sleep(.3)
+        check("the Overview: it stays closed, there and back", trip(True), (False, False, False))
+        check("a click in the field still opens it", click())
+        check("open before the Overview: it closes", trip(True), (False, False, False)); time.sleep(.5)
+        check("and a click opens it again", click()); tap("B"); time.sleep(.3); effects.append("overview"); time.sleep(.3); effects.clear()
+        chord(); check("STEAM+X opens it as always", drawn()); chord()
         print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
     check("nothing shown yet", (drawn(), prop("visible")), (False, False))
     ev("m 300 130", "c"); time.sleep(.6)
