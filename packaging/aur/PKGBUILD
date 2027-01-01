@@ -1,6 +1,6 @@
 # Maintainer: matyaash
 pkgname=thumbdeck-keyboard
-pkgver=0.17.1
+pkgver=0.18.0
 pkgrel=1
 pkgdesc="On-screen keyboard for KDE Plasma, typed on with both thumbs: Steam Deck trackpads or gamepad sticks. No Steam needed"
 arch=('x86_64')
@@ -13,7 +13,7 @@ optdepends=('kwin: opens it for text fields, when picked as virtual keyboard'
             'plasma-keyboard: longer lists of accents when a key is held')
 install=$pkgname.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('4edb7e240a87ad0e5872224bcb612fcd7d52117f7b7749b5e41e787e1ecca4b3')
+sha256sums=('eaae4a75283535a455fa0244598c1fb0dfb327b37277635b65f53814230df8e5')
 
 build() {
   cd "$pkgname-$pkgver"
