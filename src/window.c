@@ -27,6 +27,7 @@ static int finger_id;
 static bool managing, had_config, selected = true;
 static bool packaged;		/* installed by the system: it updates and removes it, not this window */
 static bool choosing;		/* opened by the keyboard, only to choose */
+static bool for_steam;		/* opened in place of the keyboard, which stays away because of Steam */
 /* With the D-pad, a stick or the arrow keys, as an alternative to pointing. */
 static bool steer;		/* the highlight is shown, from the first press until something is pointed at */
 static bool adjusting;		/* it is on the color square or bar, and changes the color */
@@ -302,7 +303,19 @@ static void draw_settings(cairo_t *c)
 	static const enum setting order[] = {SIZE, VIBRATION, REST, WITH_STEAM};
 	heading(c, "Make it yours");
 	tabs(c);
-	preview(c, 62, 268);
+	if (for_steam) {
+		card(c, EDGE, 62, INNER, 90, "Steam is running, so Thumbdeck stays closed",
+		     "Press STEAM + X for Steam's own keyboard. Or choose below how to use Thumbdeck with Steam: it opens when you save.");
+		color(c, COL_ACCENT, 1);
+		cairo_rectangle(c, EDGE, 68, 4, 78);
+		cairo_fill(c);
+		rounded(c, EDGE - 10, 518, INNER + 20, 63, 6); /* the row it is about */
+		cairo_set_line_width(c, 2);
+		cairo_stroke(c);
+		preview(c, 160, 170);
+	} else {
+		preview(c, 62, 268);
+	}
 	for (int r = 0; r < (int)(sizeof order / sizeof *order); r++) {
 		enum setting s = order[r];
 		double y = 361 + r * 60, x = EDGE + 250;
@@ -1121,7 +1134,7 @@ static void win_global(void *d, struct wl_registry *r, uint32_t name, const char
 static void win_global_gone(void *d, struct wl_registry *r, uint32_t name) { (void)d, (void)r, (void)name; }
 static const struct wl_registry_listener win_registry = {win_global, win_global_gone};
 
-/* mode: "" for a first install; "choose" from the keyboard; "settings" when a package installed it; "manage" when installed; "update" when another version is
+/* mode: "" for a first install; "choose" from the keyboard; "steam" in its place while Steam runs; "settings" when a package installed it; "manage" when installed; "update" when another version is
  * installed; "now" to go and install without asking, as that was done already. */
 static int window_main(const char *mode, const char *version)
 {
@@ -1139,10 +1152,15 @@ static int window_main(const char *mode, const char *version)
 		updated = !had_config; /* suggest the introduction */
 		selected = picked_in_kde();
 	}
-	choosing = !strcmp(mode, "choose");
+	for_steam = !strcmp(mode, "steam");
+	choosing = for_steam || !strcmp(mode, "choose");
 	load_config();
 	if (choosing)
 		settings_begin();
+	if (for_steam) {
+		page = SETTINGS;
+		chosen = CHOICE + WITH_STEAM * 16 + 1; /* where the highlight will start */
+	}
 	look = look_of(themes[STEAM_LOOK].c); /* of the window itself, always the same */
 	add_steam_fonts();
 	xkb = xkb_context_new(0);

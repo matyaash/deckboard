@@ -283,8 +283,8 @@ def test_steam_and_failures():
     check("starting Steam closes the keyboard", d.visible(), False)
     check("held Ctrl is let go", d.keys(), "-Ctrl")
     check("controller handed back", d.reports()[-1], "8e00")
-    d.held = set(); subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.2)
-    check("does not open while Steam runs", d.visible(), False)
+    d.held = set(); w = subprocess.Popen([BIN, "toggle"], env=d.env); time.sleep(.6)
+    check("does not open while Steam runs", (d.visible(), w.poll()), (False, None)); w.terminate(); w.wait(3) # only the settings, see menu_while_steam_runs
     check("controller closed while Steam runs", P("hid") in fds(), False)
     os.unlink(P("steam")); time.sleep(2.4); d.chord()
     end = time.time() + 3 # a busy machine takes its time to draw
@@ -322,6 +322,24 @@ def test_steam_grips():
     check("steam_grips=1: L4 is Ctrl with Steam", d.keys(), "+Ctrl w -Ctrl")
     d.tap("R5"); check("and R5 Esc", d.keys(), "Esc"); d.tap("A", "Y"); check("the rest stays Steam's", d.keys(), "")
     os.unlink(P("steam")); d.close()
+
+def test_menu_while_steam_runs():
+    """Opened from the app menu while it stays away because of Steam: the settings say why."""
+    d = Desk(config=""); conf = P("cfg/thumbdeck/config"); e = d.env | dict(THUMBDECK_TEST_WINDOW=P("window")); cfgd = lambda: open(conf).read()
+    def start():
+        if os.path.exists(P("window")): os.unlink(P("window"))
+        w = subprocess.Popen([BIN, "toggle"], env=e); d.wait(lambda: os.path.exists(P("window")) and len(open(P("window")).read().splitlines()) > 2); time.sleep(.3); return w
+    k = subprocess.Popen([ROOT + "/build/test-keyboard"], env=d.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); k.stdout.readline()
+    def press(*c):
+        for x in c: k.stdin.write(f"{x}\n"); k.stdin.flush(); time.sleep(.12)
+    state = lambda: [int(x) for x in open(P("window")).readline().split()[1:]]
+    subprocess.run([BIN, "toggle"], env=d.env, timeout=3); time.sleep(.2); check("menu: without Steam it opens the keyboard", d.visible(), True); subprocess.run([BIN, "toggle"], env=d.env); time.sleep(.2)
+    open(P("steam"), "w").close(); time.sleep(2.4); w = start(); d.shot("menu-steam"); check("menu: with Steam the settings", (state(), d.visible()), ([4, 0], False))
+    press(106); check("menu: the highlight is on what it is about", state()[1], 100 + 4 * 16 + 1); press(1); check("menu: leaving it changes nothing", (w.wait(3), "with_steam" in cfgd(), d.visible()), (0, False, False))
+    w = start(); press(106, 28); d.msg('[title="Thumbdeck Keyboard"]', "kill"); check("menu: closed without saving, neither", (w.wait(3), "with_steam" in cfgd(), d.visible()), (0, False, False))
+    w = start(); press(106, 28); d.shot("menu-steam-on"); press(1, 28); w.wait(3); time.sleep(.4); check("menu: allowed and saved, the keyboard opens", ("with_steam = 2" in cfgd(), d.visible()), (True, True))
+    subprocess.run([BIN, "toggle"], env=d.env, timeout=3); time.sleep(.2); check("menu: from then on it opens and closes as usual", d.visible(), False); subprocess.run([BIN, "toggle"], env=d.env, timeout=3); time.sleep(.2); check("menu: no settings any more", d.visible(), True)
+    os.unlink(P("steam")); k.stdin.close(); k.wait(3); d.close()
 
 def test_cursor_everywhere():
     """The cursor is hidden by a surface right below it, which must not get in the way of anything else."""

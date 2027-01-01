@@ -1188,3 +1188,15 @@ DECISIONS
   Deck's controls itself, only while it is in front and Steam is not running. It only
   listens and changes nothing there.
 - STILL OPEN: not tried on a real Deck. While Steam runs, bumpers do not reach the window.
+
+
+2027-01-01  v0.18.2  The app menu while Steam runs
+--------------------------------------------------
+- User: 0.18.1 tested on the Deck without Steam, "works beautifully".
+- User: opening Thumbdeck from the app menu while Steam runs did nothing, which feels like a
+  bug. Now the settings open instead, say why, and mark "Use with Steam".
+- Only then: with "Use with Steam" on, or without Steam, the keyboard opens as always.
+- Allowing it there and saving opens the keyboard, as that is what was asked for. Closing
+  the window or "Keep my settings" changes nothing.
+- Found while testing: a choice that was not saved still counted for that last step, and the
+  window came back. Fixed before the release.

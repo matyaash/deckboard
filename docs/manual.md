@@ -223,6 +223,9 @@ AppImage of an older [release](https://github.com/matyaash/thumbdeck-keyboard/re
 Off by default, because Steam keeps control of the buttons and the mouse. To try it, pick "Trackpads too"
 in the [settings](#settings).
 
+While it is off and Steam runs, opening Thumbdeck from the app menu shows the settings with this choice marked. If
+you allow it there and save, the keyboard opens.
+
 - A tap on a text field then opens Thumbdeck while Steam runs. STEAM + X opens Steam's keyboard, and
   Thumbdeck stays away as long as that is on screen.
 - Both trackpads type, clicked or with L2 / R2. The other buttons do what Steam's desktop layout says:

@@ -3212,6 +3212,19 @@ int main(int argc, char **argv)
 		     "  quit    stop the background process");
 		return 2;
 	}
+	/* From the app menu, when it would stay away because of Steam: say so, instead of nothing. */
+	if (!strcmp(cmd, "toggle")) {
+		load_config();
+		if (!cfg.with_steam && find_steam()) {
+			if (window_main("steam", VERSION))
+				return 1;
+			cfg.with_steam = 0; /* forget what was chosen but not saved */
+			load_config();
+			if (cfg.with_steam) /* allowed now, so do what was asked for */
+				execl("/proc/self/exe", "thumbdeck", "toggle", NULL);
+			return 0;
+		}
+	}
 	test_mode = getenv("THUMBDECK_TEST_HID");
 
 	sigset_t sigs;
