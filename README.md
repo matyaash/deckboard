@@ -70,18 +70,24 @@ with a normal press. It stays until you press Fn again.
 
 ### Xbox, PlayStation and other gamepads
 
-They work like the Deck without its trackpads, on a docked Deck or on a PC with KDE (Wayland).
+The two sticks stand in for the Deck's trackpads, on a docked Deck or on a PC with KDE (Wayland).
 Several can be connected at once. The keys show the names of the gamepad used last.
 
 | Xbox | PlayStation | Does |
 |---|---|---|
 | Xbox button + X | PS button + square | open / close |
-| D-pad or left stick, A | D-pad or left stick, cross | move the highlight, press the key |
+| sticks | sticks | one cursor each: it is where the stick points |
+| LT / RT with that stick in use | L2 / R2 | press the key under its cursor |
+| LT / RT otherwise | L2 / R2 | Shift while held / Enter |
+| D-pad, A | D-pad, cross | move the highlight, press the key |
 | X / Y | square / triangle | Backspace / Space |
-| LT / RT | L2 / R2 | Shift while held / Enter |
 | press left stick | L3 | Caps Lock |
 | Menu | Options | move between bottom and top |
 | B | circle | close |
+
+Let a stick go and its cursor is gone at once. For the keys in the middle, nudge it lightly: the cursor
+then stays there for a moment. With the left stick, A presses the key too. `sticks = 0` brings back the
+single highlight, moved by the left stick as by the D-pad.
 
 While the keyboard is open only Deckboard gets the gamepad; the rest of the time games and KDE have it.
 From Plasma 6.6 KDE can move the mouse with a gamepad (off by default: System Settings >

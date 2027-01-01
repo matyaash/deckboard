@@ -431,11 +431,11 @@ def test_gamepad():
     d.pad("SOUTH", "NORTH", "EAST"); check("xbox: nothing happens while hidden", (d.keys(), d.visible()), ("", False))
     d.pad_chord(); check("xbox: Xbox button + X opens", (d.visible(), d.keys()), (True, "")); d.shot("pad-xbox")
     d.pad("SOUTH"); check("xbox: A types the focused key", d.keys(), "g")
-    d.axis(0, 32767); d.axis(0, 0); d.pad("SOUTH"); check("xbox: left stick moves right", d.keys(), "h")
-    d.axis(1, -32768); d.axis(1, 0); d.pad("SOUTH"); check("xbox: left stick moves up", d.keys() in ("y", "u"), True)
+    d.axis(16, 1); d.axis(16, 0); d.pad("SOUTH"); check("xbox: d-pad moves right", d.keys(), "h")
+    d.axis(17, -1); d.axis(17, 0); d.pad("SOUTH"); check("xbox: d-pad moves up", d.keys() in ("y", "u"), True)
     d.axis(17, 1); d.axis(17, 0); d.axis(16, -1); d.axis(16, 0); d.pad("SOUTH"); check("xbox: d-pad moves down and left", d.keys() in ("g", "f"), True)
-    d.axis(3, 32767); d.axis(4, 32767); d.axis(3, 0); d.axis(4, 0); d.pad("RS", "LB", "SELECT")
-    check("xbox: right stick and spare buttons do nothing", d.keys(), "")
+    d.pad("RS", "LB", "SELECT")
+    check("xbox: spare buttons do nothing", d.keys(), "")
     d.pad("NORTH"); d.pad("WEST"); check("xbox: X Backspace, Y Space", d.keys(), "Bksp Space")
     d.axis(5, 255); d.axis(5, 0); check("xbox: RT is Enter", d.keys(), "Enter")
     d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); d.pad("SOUTH"); k = d.keys().split()
@@ -455,6 +455,45 @@ def test_gamepad():
     d.ev((1, PAD["GUIDE"], 1)); d.pad("WEST"); d.ev((1, PAD["GUIDE"], 0)); time.sleep(.15)
     check("playstation: PS + square opens", d.visible(), True); d.shot("pad-sony")
     d.pad("WEST"); d.pad("NORTH"); check("playstation: square Backspace, triangle Space", d.keys(), "Bksp Space"); d.close()
+
+def test_sticks():
+    d = Desk(pad=1); d.pad_chord(); d.keys()
+    def stick(i, x, y):
+        v = lambda a: int(max(-1, min(1, a)) * 32767); a = 3 * i
+        d.ev((3, a, v(x)), (3, a + 1, v(-y)))
+    def point(i, x, y): # where a pad would point, as a stick pushes: square to circle
+        m = max(abs(x), abs(y)); r = m / max(1e-9, (x * x + y * y) ** .5); stick(i, x * r / 1.04, y * r / 1.04)
+    for ch, i, x, y in (("w", 0, -.27, .26), ("e", 0, 0, .33), ("p", 1, .08, .32)): # near the middle, held, then let go as a spring does
+        stick(i, x, y); time.sleep(.2)
+        for f in (.7, .4, .15, -.05, 0): d.ev((3, 3 * i, int(x * f * 32767)), (3, 3 * i + 1, int(-y * f * 32767)), settle=.008)
+        time.sleep(.05); d.axis(5, 255); d.axis(5, 0); check(f"sticks: letting go of {ch}, RT is Enter at once", d.keys(), "Enter")
+    def rt(v=255): d.axis(5, v)
+    def lt(v=255): d.axis(2, v)
+    def rts(): rt(); rt(0)
+    def lts(): lt(); lt(0)
+    point(0, *L(KX["w"], ROW[1])); point(1, *R(KX["p"], ROW[1])); d.shot("pad-sticks")
+    lts(); rts(); lts(); check("sticks: each has its cursor, its trigger presses the key", d.keys(), "w p w")
+    got = []
+    for ch, i, x, y in (("q", 0, 130, 1), ("1", 0, 90, 0), ("z", 0, 226, 3), ("a", 0, 165, 2), ("p", 1, 960, 1), ("0", 1, 900, 0), ("m", 1, 777, 3), ("/", 1, 1052, 3)):
+        point(i, *(L if i == 0 else R)(x, ROW[y])); (rts if i else lts)(); got.append((ch, d.keys()))
+    check("sticks: outer keys are reached", [g for g in got if g[0] != g[1]], [])
+    point(0, *L(KX["w"], ROW[1])); d.pad("SOUTH"); check("sticks: A presses the left one's key", d.keys(), "w")
+    stick(0, 0, 0); stick(1, 0, 0); rts(); check("sticks: let go, RT is Enter at once", d.keys(), "Enter")
+    lt(); d.pad("SOUTH"); lt(0); check("sticks: and LT Shift, A goes on from the last key", d.keys(), "+Shift w -Shift")
+    stick(0, .25, 0); time.sleep(.3); stick(0, 0, 0); lts(); check("sticks: a nudge reaches the middle", d.keys(), "d")
+    stick(1, -.35, 0); stick(1, -.25, 0); stick(1, -.11, 0); rts(); check("sticks: easing back into the middle too", d.keys(), "l"); stick(1, 0, 0)
+    time.sleep(.7); rts(); check("sticks: for a moment only", d.keys(), "Enter")
+    lts(); check("sticks: then LT types nothing", d.keys().replace("+Shift -Shift", "").replace("Shift", "").strip(), "")
+    point(0, *L(350, ROW[1])); d.keys(); edge = 320
+    for i in range(12): point(0, *L(edge + (-4 if i % 2 else 4), ROW[1]))
+    lts(); a = d.keys(); point(0, *L(edge - 4, ROW[1])); lts(); b = d.keys(); point(0, *L(edge + 4, ROW[1])); lts()
+    check("sticks: trembling at an edge stays on one key", len({a, b, d.keys()}), 1)
+    lt(); stick(0, 0, 0); lt(0); time.sleep(.2); k = d.keys(); check("sticks: letting go while pressing types once", len(k.split()), 1)
+    stick(0, .06, .05); rts(); check("sticks: a worn stick at rest is ignored", d.keys(), "Enter")
+    point(0, *L(KX["w"], ROW[1])); d.pad("EAST"); check("sticks: B closes", d.visible(), False); d.close()
+    d = Desk(pad=1, config="sticks=0\n"); d.pad_chord(); d.keys()
+    d.axis(0, 32767); d.axis(0, 0); d.pad("SOUTH"); check("sticks=0: left stick moves the highlight", d.keys(), "h")
+    d.axis(3, 32767); d.axis(5, 255); d.axis(5, 0); d.axis(3, 0); check("sticks=0: right stick does nothing", d.keys(), "Enter"); d.close()
 
 def test_extra_keys():
     """Keys that only some countries' keyboards have, next to the Shift keys."""

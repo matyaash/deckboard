@@ -10,6 +10,10 @@ haptics = 2
 trigger_click = 1
 # 1 = STEAM + X (on a gamepad: Xbox, PS or Home button + X) opens and closes the keyboard
 steam_x = 1
+# the sticks of an Xbox, PlayStation or other gamepad:
+# 1 = like the Deck's trackpads, each with its own cursor; LT / RT press the key
+# 0 = the left stick moves the highlight from key to key, like the D-pad
+sticks = 1
 # 1 = back buttons: L4 Ctrl, R4 Alt, L5 Meta, R5 Esc (Steam's keyboard has none of these)
 grips = 1
 # Experimental: use Deckboard while Steam runs. 0 = off, use Steam's own keyboard (STEAM + X)

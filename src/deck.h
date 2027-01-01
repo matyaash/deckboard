@@ -15,7 +15,7 @@ enum {
 
 struct deck_state {
 	uint64_t buttons;
-	double lx, ly, rx, ry; /* trackpads, -1..1, y up */
+	double lx, ly, rx, ry; /* trackpads, -1..1, y up; of a gamepad, rx and ry are the right stick */
 	double sx, sy;         /* left stick, -1..1, y up */
 	int lp, rp;            /* how hard the trackpads are pressed */
 };

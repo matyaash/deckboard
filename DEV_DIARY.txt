@@ -639,3 +639,31 @@ STILL OPEN
   the Deck and on a gamepad.
 - PROPOSED, not decided: LB as Ctrl and RB as Alt on gamepads, which have no back
   buttons. Steam's desktop layout and KDE's own gamepad support use them like that.
+
+
+2027-01-01  v0.10.0  The sticks of a gamepad as the Deck's trackpads
+--------------------------------------------------------------------
+- From the user: the triggers work now. Wish: use both sticks the way the Deck uses its
+  trackpads, the D-pad stays as it is. This replaces the choice made for v0.4.0, one
+  highlight on the left stick. The worry then was how to confirm a letter: LT and RT do
+  that, as L2 and R2 do on the Deck.
+- LB and RB stay unused on purpose. The user thought of moving the text cursor with them,
+  but the D-pad could do that too, and neither comes from the Deck's controls.
+
+DECISIONS
+- Where the stick points is where its cursor is, on its half of the keyboard. We turn the
+  sticks into trackpad touches, so everything else is the same code as on the Deck.
+- The Deck's own left stick keeps moving the highlight, as in Steam.
+- sticks = 0 in the settings brings the old way back.
+
+DISCOVERIES
+- A stick is not a trackpad: let go, it goes back to the middle by itself. If it gets
+  there quickly (80 ms), its cursor goes at once, so RT right after is Enter. If it is eased
+  back or only nudged, the cursor stays for half a second, for the keys in the middle.
+- A thumb on a stick trembles more than on a pad, so the cursor follows with a little
+  slack, or the key would flicker at the edges.
+- Over Bluetooth the right stick of an Xbox controller has the names that are the
+  triggers over a cable.
+
+STILL OPEN
+- All numbers (80 ms, half a second, slack) are guesses until tried with a real stick.

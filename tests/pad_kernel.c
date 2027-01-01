@@ -153,7 +153,7 @@ int main(void)
 		ev(x, EV_ABS, ABS_Y, -32768); turn(mode);
 		check("stick up", pads.sy > .95 && fabs(pads.sx) < .05);
 		ev(x, EV_ABS, ABS_Y, 0); ev(x, EV_ABS, ABS_RX, 32767); turn(mode);
-		check("right stick does nothing", fabs(pads.sy) < .05 && fabs(pads.sx) < .05 && !pads.buttons);
+		check("right stick is only the right stick", pads.rx > .95 && fabs(pads.ry) < .05 && fabs(pads.sy) < .05 && fabs(pads.sx) < .05 && !pads.buttons);
 		ev(x, EV_ABS, ABS_RX, 0);
 	}
 	while (read(app, e, sizeof e) > 0)
@@ -191,7 +191,8 @@ int main(void)
 								    {ABS_BRAKE, 0, 1023}, {ABS_GAS, 0, 1023}, {0}});
 	ev(b, EV_ABS, ABS_X, 32768); ev(b, EV_ABS, ABS_Y, 32768);
 	ev(b, EV_ABS, ABS_Z, 65535); turn(PADS_TAKEN);
-	check("Xbox over Bluetooth: right stick does nothing", !pads.buttons);
+	ev(b, EV_ABS, ABS_RZ, 0); turn(PADS_TAKEN);
+	check("Xbox over Bluetooth: right stick, not the triggers", pads.rx > .95 && pads.ry > .95 && !pads.buttons);
 	ev(b, EV_ABS, ABS_GAS, 1023); turn(PADS_TAKEN);
 	check("Xbox over Bluetooth: RT", pads.buttons == B(BI_R2));
 	ev(b, EV_ABS, ABS_GAS, 0); ev(b, EV_ABS, ABS_BRAKE, 1023); turn(PADS_TAKEN);

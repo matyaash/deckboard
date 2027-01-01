@@ -55,8 +55,8 @@ enum { QUIT_TIME = 1000, LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NA
 /* ---------- config ---------- */
 static struct {
 	double pad_scale;
-	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam, steam_grips;
-} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0}; /* with_steam is off: this is a keyboard for when Steam is not there */
+	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam, steam_grips, sticks;
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 0, 1}; /* with_steam is off: this is a keyboard for when Steam is not there */
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
@@ -903,6 +903,10 @@ static void click(struct slot *s, int pad, int trigger, uint64_t pressed, uint64
 		slot_up(s);
 }
 
+/* A gamepad's sticks, see stick_update(). */
+static struct stick { bool on; double x, y, r; int64_t far, until; } sticks[2];
+static int64_t sticks_due;
+
 static void controller_visible(void)
 {
 	static bool l2_click, r2_click;
@@ -947,6 +951,9 @@ static void controller_visible(void)
 		x_due = 0;
 	if (released & B(BI_L3))
 		toggle_caps();
+	/* With a stick also A presses the key it points at, and the D-pad goes on from there. */
+	if (pressed & B(BI_A) && sticks[0].on && slots[S_LEFT].hover)
+		focus = slots[S_LEFT].hover;
 	if (pressed & B(BI_A))
 		slot_down(&slots[S_PAD], focus);
 	if (released & B(BI_A))
@@ -1237,11 +1244,65 @@ static void try_release(void)
 	releasing = grabbed = false;
 }
 
+/* The sticks of a gamepad are used like the Deck's trackpads: where the stick points is
+ * where the cursor is. Unlike a thumb on a trackpad a stick goes back to the middle when
+ * let go. Springing back ends it at once, so that the triggers are Shift and Enter again.
+ * After a light nudge the cursor stays for a moment, for the keys in the middle. */
+static void stick_update(struct stick *s, double x, double y)
+{
+	int64_t now = now_ms();
+	double r = hypot(x, y);
+	if (s->r > .3) /* until just now */
+		s->far = now;
+	s->r = r;
+	if (!visible || r < (s->on ? .1 : .18)) {
+		if (s->on && !s->until)
+			s->until = now - s->far < 80 ? now : now + 500;
+		if (!visible || (s->on && now >= s->until))
+			*s = (struct stick){0};
+		if (!s->on)
+			return;
+		x = y = 0;
+	} else {
+		if (!s->on)
+			s->x = x, s->y = y;
+		s->on = true;
+		s->until = 0;
+		/* the stick moves in a circle, the keys fill a rectangle */
+		double square = 1.04 * r / fmax(fabs(x), fabs(y));
+		x *= square;
+		y *= square;
+	}
+	/* like on a short string, so that a thumb's trembling does not change the key */
+	double d = hypot(x - s->x, y - s->y), slack = .03;
+	if (d > slack) {
+		s->x += (x - s->x) * (d - slack) / d;
+		s->y += (y - s->y) * (d - slack) / d;
+	}
+}
+
 static void combine(void)
 {
 	deck = built_in;
 	deck.buttons |= pads.buttons;
-	if (hypot(pads.sx, pads.sy) > hypot(deck.sx, deck.sy)) {
+	if (cfg.sticks) {
+		stick_update(&sticks[0], pads.sx, pads.sy);
+		stick_update(&sticks[1], pads.rx, pads.ry);
+		if (sticks[0].on && !(deck.buttons & B(BI_LPAD_TOUCH))) {
+			deck.buttons |= B(BI_LPAD_TOUCH);
+			deck.lx = sticks[0].x / cfg.pad_scale;
+			deck.ly = sticks[0].y / cfg.pad_scale;
+		}
+		if (sticks[1].on && !(deck.buttons & B(BI_RPAD_TOUCH))) {
+			deck.buttons |= B(BI_RPAD_TOUCH);
+			deck.rx = sticks[1].x / cfg.pad_scale;
+			deck.ry = sticks[1].y / cfg.pad_scale;
+		}
+		sticks_due = 0;
+		for (int i = 0; i < 2; i++)
+			if (sticks[i].until && (!sticks_due || sticks[i].until < sticks_due))
+				sticks_due = sticks[i].until;
+	} else if (hypot(pads.sx, pads.sy) > hypot(deck.sx, deck.sy)) {
 		deck.sx = pads.sx;
 		deck.sy = pads.sy;
 	}
@@ -2668,6 +2729,8 @@ static void load_config(void)
 			cfg.chord = atoi(val);
 		else if (!strcmp(name, "grips"))
 			cfg.grips = atoi(val);
+		else if (!strcmp(name, "sticks"))
+			cfg.sticks = atoi(val);
 		else if (!strcmp(name, "steam_grips"))
 			cfg.steam_grips = atoi(val);
 		else if (!strcmp(name, "with_steam"))
@@ -2907,6 +2970,10 @@ int main(int argc, char **argv)
 		for (int i = 0; visible && i < NSLOTS; i++)
 			if (slots[i].due && now >= slots[i].due)
 				slot_due(&slots[i]);
+		if (sticks_due && now >= sticks_due) { /* a stick has been back in the middle */
+			combine();
+			controller_event();
+		}
 		if (x_due && now >= x_due) {
 			type_key(find_key(BACKSPACE));
 			x_due = now + KEY_REPEAT;
@@ -2930,6 +2997,7 @@ int main(int argc, char **argv)
 			for (int i = 0; i < NSLOTS; i++)
 				timeout = until(slots[i].due, timeout, now);
 			timeout = until(x_due, timeout, now);
+			timeout = until(sticks_due, timeout, now);
 			timeout = until(nav_due, timeout, now);
 			if (sh_mode == SH_ALL)
 				timeout = until(sh_due, timeout, now);

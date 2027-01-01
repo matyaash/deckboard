@@ -21,6 +21,7 @@ static struct pad {
 	int fd;
 	enum pad_kind kind;
 	bool digital_triggers, gas;	/* where L2/R2 are found */
+	bool right_z;			/* the right stick is Z/RZ, not RX/RY */
 	struct input_absinfo abs[ABS_CNT];
 	uint8_t js_axis[ABS_CNT];
 	uint16_t js_button[KEY_MAX - BTN_MISC + 1];
@@ -68,6 +69,14 @@ static void trigger(struct pad *p, int bit, double v)
 /* v is -1..1 over the whole range of the axis */
 static void feed_abs(struct pad *p, int code, double v)
 {
+	if (code == (p->right_z ? ABS_Z : ABS_RX)) {
+		p->st.rx = v;
+		return;
+	}
+	if (code == (p->right_z ? ABS_RZ : ABS_RY)) {
+		p->st.ry = -v;
+		return;
+	}
 	switch (code) {
 	case ABS_X: p->st.sx = v; break;
 	case ABS_Y: p->st.sy = -v; break;
@@ -238,6 +247,7 @@ static void scan(void)
 			.gas = sys_has(n, "capabilities/abs", ABS_GAS)};
 		/* Xbox over Bluetooth claims trigger buttons too, but never sends them. */
 		p->digital_triggers = !p->gas && sys_has(n, "capabilities/key", BTN_TL2);
+		p->right_z = (p->gas || p->digital_triggers) && !sys_has(n, "capabilities/abs", ABS_RX);
 		seen[free_slot] = true;
 	}
 	if (d)
@@ -270,6 +280,10 @@ static void combine(void)
 		if (hypot(list[i].st.sx, list[i].st.sy) > hypot(pads.sx, pads.sy)) {
 			pads.sx = list[i].st.sx;
 			pads.sy = list[i].st.sy;
+		}
+		if (hypot(list[i].st.rx, list[i].st.ry) > hypot(pads.rx, pads.ry)) {
+			pads.rx = list[i].st.rx;
+			pads.ry = list[i].st.ry;
 		}
 	}
 }
