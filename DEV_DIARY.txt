@@ -1049,3 +1049,23 @@ STILL OPEN
   files that still have hand colors.
 - Found on the way: in Dracula the text on a lit key is white on light purple, which is
   hard to read (contrast 2.4). It should be dark there.
+
+
+2027-01-01  v0.15.0  A theme for each hand
+------------------------------------------
+- From the user: themes take the place of the hand colors. One theme for both hands, or
+  one for each. On the keyboard's settings page and in the installer window.
+- With gamepad sticks a clear border, with trackpads the themes fade into each other.
+
+DECISIONS
+- From the user: the installer window itself has no theme. So it always looks the same and
+  can be read; only its preview and the cards show themes. (In 0.14.0 it followed.)
+- With two themes the keyboard is drawn a second time for the right side, and laid over the
+  left one. Only the overlap is drawn twice. With one theme the result is the same as in
+  0.14.0, pixel for pixel.
+- Settings are theme_left and theme_right. "theme = NAME" from 0.14 still sets both. The
+  old tint_left and tint_right are ignored: a tint is not a theme.
+- Text on a lit key is dark in Dracula and System now: white on their accents was too weak.
+
+STILL OPEN
+- Two custom themes with a color picker, in the installer window. The next step.

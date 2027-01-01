@@ -27,7 +27,7 @@ static struct look {
 	uint32_t panel, key, special, text, accent, glyph;
 	uint32_t hot, on_accent, hover;	/* the key pointed at; text on the accent; buttons in the window */
 	double faint;			/* how strong the small hints are */
-} look;
+} look, looks[2];			/* being drawn with; of the left and the right hand */
 
 static double light(uint32_t c)
 {
@@ -142,14 +142,14 @@ static struct colors theme_colors(int i)
 	return i == SYSTEM_LOOK ? system_colors() : themes[i].c;
 }
 
-static void theme_use(int i)
+static struct look look_of(struct colors c)
 {
-	struct colors c = theme_colors(i);
 	bool dark = light(c.key) < light(c.text);
 	uint32_t ink = light(c.special) < light(c.text) ? c.special : c.text;
-	look = (struct look){.panel = c.panel, .key = c.key, .special = c.special, .text = c.text, .accent = c.accent, .glyph = c.glyph,
-		.hot = dark ? 0xffffff : c.text, .on_accent = contrast(0xffffff, c.accent) >= 2.4 ? 0xffffff : ink,
+	struct look l = {.panel = c.panel, .key = c.key, .special = c.special, .text = c.text, .accent = c.accent, .glyph = c.glyph,
+		.hot = dark ? 0xffffff : c.text, .on_accent = contrast(0xffffff, c.accent) >= 2.6 ? 0xffffff : ink,
 		.hover = mix(c.key, c.text, .2), .faint = .45};
-	while (look.faint < .8 && contrast(mix(c.key, c.text, look.faint), c.key) < 4.3)
-		look.faint += .05;
+	while (l.faint < .8 && contrast(mix(c.key, c.text, l.faint), c.key) < 4.3)
+		l.faint += .05;
+	return l;
 }

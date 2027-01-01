@@ -9,7 +9,7 @@ enum { WIN_W = 960, WIN_H = 650, EDGE = 24, INNER = WIN_W - 2 * EDGE, ASIDE_Y = 
 enum { END_CLOSED = 0, END_REPLACED = 12 /* a newer AppImage is in place: run that */, END_NO_WINDOW = 3 };
 enum page { INTRO, WAYS, BUSY, TROUBLE, SETTINGS, READY, MANAGE, UPDATE, REMOVE, GONE, FETCHED, THEMES } page;
 enum act { NONE, NEXT, BACK, CLOSE_IT, INSTALL, SAVE, KEEP, KDE_PAGE, LOOK, TO_REMOVE, TO_SETTINGS, TO_INTRO, TO_HOME,
-	   UPDATE_IT, REMOVE_IT, TAB_THEMES, TAB_SETTINGS, CHOICE = 100 };
+	   UPDATE_IT, REMOVE_IT, TAB_THEMES, TAB_SETTINGS, HAND = 40 /* both, left, right */, CARD = 50, CHOICE = 100 };
 
 static struct wl_surface *win;
 static struct xdg_wm_base *wm_base;
@@ -37,8 +37,6 @@ static pid_t worker;
 static enum page after_work;
 
 static const char *const explain[NSETTINGS] = {
-	[TINT_LEFT] = "A hint of color on the keys your left hand reaches, and on its cursor.",
-	[TINT_RIGHT] = "A hint of color on the keys your right hand reaches, and on its cursor.",
 	[REST] = "Gamepads: how long a stick you let go stays on the key in the middle, ready to type with the trigger.",
 	[VIBRATION] = "How strongly the Deck's trackpads answer. Pick one to feel it.",
 	[WITH_STEAM] = "Off: while Steam runs you get Steam's keyboard. The others also open Deckboard when you tap a text field.",
@@ -185,28 +183,47 @@ static void tiny(cairo_t *c, struct colors t, double x, double y, double w, doub
 		}
 }
 
+static int hand; /* whose theme a card sets: 0 both, 1 left, 2 right */
 static struct colors system_now; /* read once per visit, not with every frame */
 static void draw_themes(cairo_t *c)
 {
 	heading(c, "Make it yours");
 	tabs(c);
-	preview(c, 62, 268);
+	preview(c, 62, 256);
+	static const char *const hands[] = {"Both hands", "Left hand", "Right hand"};
+	color(c, COL_TEXT, .75);
+	text(c, "Theme for", 14, PANGO_WEIGHT_NORMAL, EDGE, 90, 0, 342);
+	for (int i = 0; i < 3; i++) {
+		double x = EDGE + 90 + i * 124;
+		bool on = hand == i, hot = widget(x, 327, 121, 30, HAND + i);
+		color(c, on ? COL_ACCENT : hot ? look.hover : COL_KEY, 1);
+		cairo_rectangle(c, x, 327, 121, 30);
+		cairo_fill(c);
+		color(c, on ? look.on_accent : COL_TEXT, 1);
+		text(c, hands[i], 14, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, 121, .5, 342);
+	}
 	enum { ACROSS = 5, GAP = 10 };
-	double w = (INNER - (ACROSS - 1) * GAP) / (double)ACROSS, h = 112;
+	double w = (INNER - (ACROSS - 1) * GAP) / (double)ACROSS, h = 101;
+	bool two = cfg.theme[0] != cfg.theme[1];
 	for (int i = 0; i < NTHEMES; i++) {
-		double x = EDGE + i % ACROSS * (w + GAP), y = 342 + i / ACROSS * (h + 8);
-		bool on = cfg.theme == i, hot = widget(x, y, w, h, CHOICE + THEME * 16 + i);
+		double x = EDGE + i % ACROSS * (w + GAP), y = 366 + i / ACROSS * (h + 8);
+		bool l = cfg.theme[0] == i, r = cfg.theme[1] == i, on = (l && hand != 2) || (r && hand != 1);
+		bool hot = widget(x, y, w, h, CARD + i);
 		color(c, hot ? look.hover : COL_KEY, 1);
 		rounded(c, x + 1, y + 1, w - 2, h - 2, 6);
 		cairo_fill_preserve(c);
 		color(c, on ? COL_ACCENT : look.hover, 1);
 		cairo_set_line_width(c, on ? 2.5 : 1);
 		cairo_stroke(c);
-		tiny(c, i == SYSTEM_LOOK ? system_now : themes[i].c, x + 9, y + 9, w - 18, 56);
+		tiny(c, i == SYSTEM_LOOK ? system_now : themes[i].c, x + 9, y + 9, w - 18, 48);
 		color(c, COL_TEXT, 1);
-		text(c, themes[i].title, 14, PANGO_WEIGHT_BOLD, x + 10, w - 20, 0, y + 79);
+		text(c, themes[i].title, 14, PANGO_WEIGHT_BOLD, x + 10, w - 20, 0, y + 70);
+		if (two && (l || r)) {
+			color(c, COL_ACCENT, 1);
+			text(c, l ? "Left" : "Right", 12, PANGO_WEIGHT_BOLD, x + 10, w - 20, 1, y + 70);
+		}
 		color(c, COL_TEXT, .75);
-		text(c, themes[i].about, 11.5, PANGO_WEIGHT_NORMAL, x + 10, w - 20, 0, y + 97);
+		text(c, themes[i].about, 11.5, PANGO_WEIGHT_NORMAL, x + 10, w - 20, 0, y + 87);
 	}
 }
 
@@ -219,13 +236,13 @@ static void choices_end(cairo_t *c, bool more)
 
 static void draw_settings(cairo_t *c)
 {
-	static const enum setting order[] = {SIZE, TINT_LEFT, TINT_RIGHT, VIBRATION, REST, WITH_STEAM};
+	static const enum setting order[] = {SIZE, VIBRATION, REST, WITH_STEAM};
 	heading(c, "Make it yours");
 	tabs(c);
 	preview(c, 62, 268);
 	for (int r = 0; r < (int)(sizeof order / sizeof *order); r++) {
 		enum setting s = order[r];
-		double y = 342 + r * 37, x = EDGE + 250;
+		double y = 350 + r * 46, x = EDGE + 250;
 		int n = 0;
 		while (settings[s].choice[n])
 			n++;
@@ -238,17 +255,8 @@ static void draw_settings(cairo_t *c)
 			cairo_rectangle(c, x + i * w, y, w - 3, 33);
 			cairo_fill(c);
 			color(c, on ? look.on_accent : COL_TEXT, 1);
-			bool dot = s <= TINT_RIGHT && i;
 			text(c, settings[s].choice[i], 14, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL,
-			     x + i * w + (dot ? 16 : 0), w - 3 - (dot ? 16 : 0), .5, y + 16.5);
-			if (dot) {
-				cairo_arc(c, x + i * w + 14, y + 16.5, 5.5, 0, 2 * M_PI);
-				color(c, tints[i].rgb, 1);
-				cairo_fill_preserve(c);
-				color(c, COL_TEXT, .6);
-				cairo_set_line_width(c, 1);
-				cairo_stroke(c);
-			}
+			     x + i * w, w - 3, .5, y + 16.5);
 		}
 	}
 	para(c, explain[about], 13, EDGE, ASIDE_Y + 1, 500, .7);
@@ -480,6 +488,7 @@ static void settings_begin(void)
 		before[i] = setting_now(i);
 	about = SIZE;
 	system_now = system_colors();
+	hand = cfg.theme[0] != cfg.theme[1];
 	page = THEMES;
 }
 
@@ -498,11 +507,20 @@ static void act(int a)
 	dirty = true;
 	if (a >= CHOICE) {
 		int s = (a - CHOICE) / 16;
-		if (s != THEME)
-			about = s;
+		about = s;
 		setting_set(s, (a - CHOICE) % 16);
 		if (s == VIBRATION)
 			feel_vibration();
+		return;
+	}
+	if (a >= CARD) {
+		for (int i = 0; i < 2; i++)
+			if (!hand || hand == i + 1)
+				theme_use(i, a - CARD);
+		return;
+	}
+	if (a >= HAND) {
+		hand = a - HAND;
 		return;
 	}
 	switch (a) {
@@ -755,6 +773,7 @@ static int window_main(const char *mode, const char *version)
 	page = managing ? home : INTRO;
 	had_config = access(config_path(), F_OK) == 0;
 	load_config();
+	look = look_of(themes[STEAM_LOOK].c); /* of the window itself, always the same */
 	add_steam_fonts();
 	xkb = xkb_context_new(0);
 	set_keymap(xkb_keymap_new_from_names(xkb, NULL, 0));

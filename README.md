@@ -135,16 +135,11 @@ counts at once and is saved.
 
 | Setting | Choices |
 |---|---|
-| Theme | see [Themes](#themes) |
-| Left / right hand color | a hint of color on the keys that hand reaches, and on its cursor; none by default |
+| Theme for both hands, left hand, right hand | see [Themes](#themes) |
 | Sticks rest in the middle | how long after letting go a trigger still types there, instead of Shift or Enter: off, 0.5, 1 or 2 seconds |
 | Size | compact, or standard: as large as Steam's keyboard |
 | Vibration | of the trackpads: off, light, normal, strong |
 | Use with Steam | see [Together with Steam](#together-with-steam-experimental) |
-
-A color for each hand, here purple and teal:
-
-![Keys tinted by the hand that reaches them](docs/images/colors.png)
 
 The standard size:
 
@@ -159,9 +154,14 @@ These and a few more are in `~/.config/deckboard/config`. After changing that fi
 
 ## Themes
 
-Steam's look is the default. Nine more are in the window of the AppImage, and under "Theme" on the settings page:
+Steam's look is the default. Nine more are in the window of the AppImage, and on the settings page:
 
 ![All ten themes](docs/images/themes.png)
+
+Each hand can have its own theme, which shows what it reaches. With gamepad sticks the border is clear, as
+each key belongs to one stick. With trackpads, which overlap, the themes fade into each other:
+
+![A theme for each hand](docs/images/colors.png)
 
 - **System** follows KDE's color scheme and accent, light or dark. A change there counts when the keyboard opens next.
 - **Black** keeps most of the keyboard's pixels switched off on an OLED screen.
@@ -215,7 +215,7 @@ on the [settings page](#settings).
 - The small Ctrl, Alt, Super and Esc labels, the back button hints, the Fn layer and the settings page are additions.
 - The smiley, globe, Paste and Tab act when you let go, as holding them means something else.
 - Holding a key offers accents from the system's lists, not Steam's own.
-- No Chinese/Japanese/Korean word input, no colour themes yet.
+- No Chinese/Japanese/Korean word input.
 - While Deckboard waits in the background it holds the controller, so games started without Steam do
   not see the Deck's gamepad. Set `steam_x = 0` (and open it from the menu) or use `setup.sh disable`.
 - System Settings switches the trackpads off for 5 to 10 seconds at a time while it is open (it looks

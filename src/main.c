@@ -62,9 +62,8 @@ static struct {
 	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam, steam_grips, sticks;
 	int rest;		/* ms a stick let go stays on the middle key */
 	int standard;		/* as large as Steam's, else compact */
-	int tint[2];		/* of what the left and the right hand reach, in tints[] */
-	int theme;		/* in themes[] */
-} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 0, 1, 2000, 0, {0, 0}, STEAM_LOOK}; /* with_steam is off: this is a keyboard for when Steam is not there */
+	int theme[2];		/* of what the left and the right hand reach, in themes[] */
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 0, 1, 2000, 0, {STEAM_LOOK, STEAM_LOOK}}; /* with_steam is off: this is a keyboard for when Steam is not there */
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
@@ -97,38 +96,33 @@ enum { NKEYS = sizeof keys / sizeof *keys };
 static const int row_start[ROWS + 1] = {0, 14, 28, 41, 55, NKEYS};
 
 /* The settings page, in place of the keys: Shift + globe. */
-static const struct { const char *name; uint32_t rgb; } tints[] = {
-	{"none", 0}, {"purple", 0x9b6bff}, {"orange", 0xff9340}, {"blue", 0x2f8dff},
-	{"green", 0x4cc36a}, {"red", 0xff5555}, {"teal", 0x1fc8b4},
-};
-enum { NTINTS = sizeof tints / sizeof *tints };
-enum setting { TINT_LEFT, TINT_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, THEME, NSETTINGS, THEME_NAME };
+enum setting { THEME_LEFT, THEME_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, NSETTINGS,
+	       BOTH_HANDS, NAME_BOTH, NAME_LEFT, NAME_RIGHT /* more labels */ };
 static const struct {
 	const char *title, *name;		/* name: in the settings file */
-	const char *choice[NTINTS + 1], *value[NTINTS + 1];
+	const char *choice[5], *value[5]; /* the themes have their own list */
 } settings[NSETTINGS] = {
-	{"Left hand color", "tint_left", {"None", "Purple", "Orange", "Blue", "Green", "Red", "Teal"},
-		{"none", "purple", "orange", "blue", "green", "red", "teal"}},
-	{"Right hand color", "tint_right", {"None", "Purple", "Orange", "Blue", "Green", "Red", "Teal"},
-		{"none", "purple", "orange", "blue", "green", "red", "teal"}},
+	{"Left hand", "theme_left", {0}, {0}},
+	{"Right hand", "theme_right", {0}, {0}},
 	{"Sticks rest in the middle", "stick_rest", {"Off", "0.5 s", "1 s", "2 s"}, {"0", "0.5", "1", "2"}},
 	{"Vibration", "haptics", {"Off", "Light", "Normal", "Strong"}, {"0", "1", "2", "3"}},
 	{"Use with Steam (experimental)", "with_steam", {"Off", "Touch, mouse", "Trackpads too"}, {"0", "2", "1"}},
 	{"Size", "size", {"Compact", "Standard"}, {"compact", "standard"}},
-	{"Theme", "theme", {0}, {0}}, /* themes[] */
 };
 #define O(s, n) {OPTION, (s) * 16 + (n)}
 #define L(s, w) {LABEL, s, w}
+#define P(hand, up, w) {STEP, (hand) * 2 + (up), w} /* hand: both, left, right */
 static struct key options[] = {
-	L(TINT_LEFT, 26), O(0, 0), O(0, 1), O(0, 2), O(0, 3), O(0, 4), O(0, 5), O(0, 6),
-	L(TINT_RIGHT, 26), O(1, 0), O(1, 1), O(1, 2), O(1, 3), O(1, 4), O(1, 5), O(1, 6),
-	L(THEME, 9), {STEP, -1, 4.5}, L(THEME_NAME, 15), {STEP, 1, 4.5}, L(REST, 19), O(2, 0), O(2, 1), O(2, 2), O(2, 3),
+	L(BOTH_HANDS, 26), P(0, 0, 7), L(NAME_BOTH, 0), P(0, 1, 7),
+	L(THEME_LEFT, 10), P(1, 0, 6), L(NAME_LEFT, 0), P(1, 1, 6), L(THEME_RIGHT, 11), P(2, 0, 6), L(NAME_RIGHT, 0), P(2, 1, 6),
+	L(REST, 26), O(2, 0), O(2, 1), O(2, 2), O(2, 3),
 	L(SIZE, 9), O(5, 0), O(5, 1), L(VIBRATION, 13), O(3, 0), O(3, 1), O(3, 2), O(3, 3),
 	L(WITH_STEAM, 26), O(4, 0), O(4, 1), O(4, 2), {DONE, 0, 18.5},
 };
 #undef O
 #undef L
-static const int option_rows[ROWS + 1] = {0, 8, 16, 25, 33, sizeof options / sizeof *options};
+#undef P
+static const int option_rows[ROWS + 1] = {0, 4, 12, 17, 25, sizeof options / sizeof *options};
 /* What is on screen: the keys or the settings. */
 static struct key *board = keys;
 static const int *board_rows = row_start;
@@ -680,9 +674,14 @@ static void type_key(struct key *k)
 	case OPTION:
 		setting_choose(k->code / 16, k->code % 16);
 		return;
-	case STEP:
-		setting_choose(THEME, (cfg.theme + k->code + NTHEMES) % NTHEMES);
+	case STEP: {
+		int hand = k->code / 2, n = (cfg.theme[hand == 2] + (k->code % 2 ? 1 : NTHEMES - 1)) % NTHEMES;
+		if (hand != 2)
+			setting_choose(THEME_LEFT, n);
+		if (hand != 1)
+			setting_choose(THEME_RIGHT, n);
 		return;
+	}
 	case DONE:
 		settings_show(false);
 		return;
@@ -723,11 +722,10 @@ static void flash(struct key *k)
 static int setting_now(enum setting s)
 {
 	switch (s) {
-	case TINT_LEFT: case TINT_RIGHT: return cfg.tint[s - TINT_LEFT];
+	case THEME_LEFT: case THEME_RIGHT: return cfg.theme[s - THEME_LEFT];
 	case REST: return cfg.rest >= 1500 ? 3 : cfg.rest >= 750 ? 2 : cfg.rest >= 250 ? 1 : 0;
 	case VIBRATION: return cfg.haptics;
 	case SIZE: return cfg.standard;
-	case THEME: return cfg.theme;
 	case WITH_STEAM: return cfg.with_steam == 1 ? 2 : cfg.with_steam ? 1 : 0;
 	default: return 0;
 	}
@@ -769,9 +767,15 @@ static void config_store(const char *name, const char *value)
 		fprintf(stderr, "deckboard: could not save %s\n", config_path());
 }
 
+static void theme_use(int hand, int n)
+{
+	cfg.theme[hand] = n;
+	looks[hand] = look_of(theme_colors(n));
+}
+
 static const char *setting_value(enum setting s, int n)
 {
-	return s == THEME ? themes[n].name : settings[s].value[n];
+	return s <= THEME_RIGHT ? themes[n].name : settings[s].value[n];
 }
 
 static void with_steam_changed(void);
@@ -782,11 +786,10 @@ static void setting_set(enum setting s, int n)
 {
 	static const int rest[] = {0, 500, 1000, 2000};
 	switch (s) {
-	case TINT_LEFT: case TINT_RIGHT: cfg.tint[s - TINT_LEFT] = n; break;
+	case THEME_LEFT: case THEME_RIGHT: theme_use(s - THEME_LEFT, n); break;
 	case REST: cfg.rest = rest[n]; break;
 	case VIBRATION: cfg.haptics = n; break;
 	case SIZE: cfg.standard = n; break;
-	case THEME: theme_use(cfg.theme = n); break;
 	case WITH_STEAM: cfg.with_steam = atoi(settings[s].value[n]); break;
 	default: break;
 	}
@@ -812,7 +815,7 @@ static void settings_show(bool on)
 		return;
 	board = on ? options : keys;
 	board_rows = on ? option_rows : row_start;
-	focus = on ? option_key(TINT_LEFT, cfg.tint[0]) : &keys[33];
+	focus = on ? &options[1] : &keys[33];
 	shift &= 4; /* a finger may still hold it */
 	shift_used = true;
 	fn = false;
@@ -1795,35 +1798,6 @@ static bool key_pressed(const struct key *k)
 	return false;
 }
 
-/* A hint of color shows which hand reaches what. Each key belongs to one stick, but the
- * trackpads overlap in the middle, and there the colors fade into each other. */
-static void tint_key(cairo_t *c, const struct key *k, double x, double y, double w, double h)
-{
-	const double strength = .15;
-	if (!cfg.tint[0] && !cfg.tint[1])
-		return;
-	uint32_t col[2];
-	double a[2];
-	for (int i = 0; i < 2; i++) {
-		int t = cfg.tint[i] ? cfg.tint[i] : cfg.tint[!i]; /* none fades out, not to black */
-		col[i] = tints[t].rgb;
-		a[i] = cfg.tint[i] ? strength : 0;
-	}
-	if (pad_kind != KIND_DECK && cfg.sticks && k->type != SPACE) {
-		int i = !left_hand(k);
-		color(c, col[i], a[i]);
-	} else {
-		cairo_pattern_t *p = cairo_pattern_create_linear(panel_w * .45, 0, panel_w * .55, 0);
-		for (int i = 0; i < 2; i++)
-			cairo_pattern_add_color_stop_rgba(p, i, (col[i] >> 16) / 255., (col[i] >> 8 & 255) / 255.,
-							  (col[i] & 255) / 255., a[i]);
-		cairo_set_source(c, p);
-		cairo_pattern_destroy(p);
-	}
-	cairo_rectangle(c, x, y, w, h);
-	cairo_fill(c);
-}
-
 static void draw_key(cairo_t *c, struct key *k, int64_t now)
 {
 	double x = k->x + 2, y = k->y + 1, w = k->width - 3, h = CAP_H, cx = x + w / 2, cy = y + h / 2;
@@ -1838,11 +1812,15 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		tog = mods[m] | (grip_on ? 2 : 0);
 	if (k->type == LABEL) {
 		color(c, COL_TEXT, .7);
-		bool name = k->code == THEME_NAME;
+		bool name = k->code >= NAME_BOTH;
+		const char *l = themes[cfg.theme[0]].title, *r = themes[cfg.theme[1]].title, *s;
+		char two[64];
+		snprintf(two, sizeof two, "%s + %s", l, r);
+		s = k->code == BOTH_HANDS ? "Theme for both hands" : k->code == NAME_BOTH ? l == r ? l : two
+		  : k->code == NAME_LEFT ? l : k->code == NAME_RIGHT ? r : settings[k->code].title;
 		if (name)
 			color(c, COL_TEXT, 1);
-		text(c, name ? themes[cfg.theme].title : settings[k->code].title, name ? 14 : 13,
-		     name ? PANGO_WEIGHT_BOLD : weight, x + 10, w - 20, name ? .5 : 0, cy);
+		text(c, s, name ? 14 : 13, name ? PANGO_WEIGHT_BOLD : weight, x + 10, w - 20, name ? .5 : 0, cy);
 		return;
 	}
 	if (k->type == OPTION && setting_now(k->code / 16) == k->code % 16)
@@ -1872,8 +1850,6 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	color(c, bg, 1);
 	cairo_rectangle(c, x, y, w, h);
 	cairo_fill(c);
-	if (!on_settings() && (bg == COL_KEY || bg == COL_SPECIAL))
-		tint_key(c, k, x, y, w, h);
 	color(c, fg, 1);
 
 	bool l_free = !slots[S_LEFT].active || !cfg.trigger_click;
@@ -1987,22 +1963,11 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		break;
 	case OPTION: {
 		const char *t = settings[k->code / 16].choice[k->code % 16];
-		if (k->code / 16 <= TINT_RIGHT && k->code % 16) {
-			cairo_arc(c, x + 16, cy, 6, 0, 2 * M_PI);
-			color(c, tints[k->code % 16].rgb, 1);
-			cairo_fill_preserve(c);
-			color(c, fg, .6);
-			cairo_set_line_width(c, 1);
-			cairo_stroke(c);
-			color(c, fg, 1);
-			text(c, t, 13, weight, x + 28, w - 32, 0, cy);
-		} else {
-			text(c, t, 13, weight, x, w, .5, cy);
-		}
+		text(c, t, 13, weight, x, w, .5, cy);
 		break;
 	}
 	case STEP:
-		icon_arrow(c, cx, cy, k->code < 0 ? M_PI : 0, 7);
+		icon_arrow(c, cx, cy, k->code % 2 ? 0 : M_PI, 7);
 		break;
 	case DONE:
 		text(c, "Done", 13, PANGO_WEIGHT_MEDIUM, x, w, .5, cy);
@@ -2036,16 +2001,9 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	}
 }
 
-static void draw(cairo_t *c)
+/* The keys, in the colors of "look". */
+static void draw_board(cairo_t *c, int64_t now)
 {
-	int64_t now = now_ms();
-	cairo_set_operator(c, CAIRO_OPERATOR_SOURCE);
-	cairo_set_source_rgba(c, 0, 0, 0, 0);
-	cairo_paint(c);
-	cairo_set_operator(c, CAIRO_OPERATOR_OVER);
-	cairo_translate(c, panel_x, 0);
-	cairo_rectangle(c, 0, 0, panel_w, PANEL_H + 1); /* the last pixel row may be half a unit */
-	cairo_clip(c);
 	color(c, COL_PANEL, 1);
 	cairo_paint(c);
 
@@ -2065,9 +2023,71 @@ static void draw(cairo_t *c)
 		cairo_fill(c);
 		dirty = true;
 	}
+}
+
+/* The right hand's theme over the left one's. Each key belongs to one stick, so there the
+ * border is clear. The trackpads overlap in the middle, where the themes fade into each other. */
+static void draw_right(cairo_t *c, int64_t now)
+{
+	bool fade_all = on_settings() || pad_kind == KIND_DECK || !cfg.sticks;
+	double near = panel_w * .42; /* nothing of the right hand begins before */
+	cairo_save(c);
+	cairo_rectangle(c, near, 0, panel_w - near, PANEL_H + 1);
+	cairo_clip(c);
+	cairo_push_group(c);
+	look = looks[1];
+	draw_board(c, now);
+	cairo_pattern_t *right = cairo_pop_group(c), *fade = cairo_pattern_create_linear(panel_w * .45, 0, panel_w * .55, 0);
+	cairo_pattern_add_color_stop_rgba(fade, 0, 0, 0, 0, 0);
+	cairo_pattern_add_color_stop_rgba(fade, 1, 0, 0, 0, 1);
+	cairo_set_antialias(c, CAIRO_ANTIALIAS_NONE); /* no seams between the rows */
+	for (int r = 0; r < ROWS; r++) {
+		bool soft = fade_all || r == ROWS - 1; /* the space bar is for both */
+		double from = soft ? near : panel_w, y = r ? 2 + r * ROW_H : 0, end = r == ROWS - 1 ? PANEL_H + 1 : 2 + (r + 1) * ROW_H;
+		for (int i = board_rows[r]; i < board_rows[r + 1]; i++)
+			if (shown(&board[i]) && !soft && !left_hand(&board[i]))
+				from = fmin(from, board[i].x);
+		cairo_save(c);
+		cairo_rectangle(c, from, y, panel_w - from, end - y);
+		cairo_clip(c);
+		cairo_set_source(c, right);
+		if (soft)
+			cairo_mask(c, fade);
+		else
+			cairo_paint(c);
+		cairo_restore(c);
+	}
+	cairo_pattern_destroy(right);
+	cairo_pattern_destroy(fade);
+	cairo_restore(c);
+}
+
+static void draw(cairo_t *c)
+{
+	int64_t now = now_ms();
+	struct look was = look;
+	cairo_set_operator(c, CAIRO_OPERATOR_SOURCE);
+	cairo_set_source_rgba(c, 0, 0, 0, 0);
+	cairo_paint(c);
+	cairo_set_operator(c, CAIRO_OPERATOR_OVER);
+	cairo_translate(c, panel_x, 0);
+	cairo_rectangle(c, 0, 0, panel_w, PANEL_H + 1); /* the last pixel row may be half a unit */
+	cairo_clip(c);
+	look = looks[0];
+	if (cfg.theme[0] == cfg.theme[1]) {
+		draw_board(c, now);
+	} else {
+		cairo_save(c);
+		cairo_rectangle(c, 0, 0, panel_w * .58, PANEL_H + 1);
+		cairo_clip(c);
+		draw_board(c, now);
+		cairo_restore(c);
+		draw_right(c, now);
+	}
 
 	for (int i = 0; i < NSLOTS; i++) {
 		struct slot *s = &slots[i];
+		look = looks[s->ext_x + s->nvar * EXT_W / 2. > panel_w / 2];
 		for (int v = 0; v < s->nvar; v++) {
 			bool sel = v == s->sel;
 			color(c, sel ? look.hot : COL_ACCENT, 1);
@@ -2088,8 +2108,7 @@ static void draw(cairo_t *c)
 		double x = fmax(lo + r, fmin(s->x, hi - r)), y = fmax(r, fmin(s->y, PANEL_H - r));
 		cairo_push_group(c);
 		cairo_arc(c, x, y, 10 * f, 0, 2 * M_PI);
-		int tint = cfg.tint[i == S_RIGHT];
-		color(c, tint ? tints[tint].rgb : COL_ACCENT, 1);
+		color(c, looks[i == S_RIGHT].accent, 1);
 		cairo_fill_preserve(c);
 		color(c, 0, 1);
 		cairo_set_line_width(c, 3 * f);
@@ -2097,6 +2116,7 @@ static void draw(cairo_t *c)
 		cairo_pop_group_to_source(c);
 		cairo_paint_with_alpha(c, .5);
 	}
+	look = was;
 }
 
 /* ================= surface ================= */
@@ -2407,8 +2427,9 @@ static void shield_close(void)
 static void now_visible(void)
 {
 	visible = true;
-	if (cfg.theme == SYSTEM_LOOK) /* KDE's colors may have changed */
-		theme_use(SYSTEM_LOOK);
+	for (int i = 0; i < 2; i++)
+		if (cfg.theme[i] == SYSTEM_LOOK) /* KDE's colors may have changed */
+			theme_use(i, SYSTEM_LOOK);
 	shield_open();
 	shown_at = now_ms();
 	focus = &keys[33];
@@ -3160,7 +3181,8 @@ static void load_config(void)
 {
 	char line[256], name[64], val[64];
 	FILE *f = fopen(config_path(), "r");
-	theme_use(cfg.theme);
+	for (int i = 0; i < 2; i++)
+		theme_use(i, cfg.theme[i]);
 	if (!f)
 		return;
 	while (fgets(line, sizeof line, f)) {
@@ -3181,17 +3203,16 @@ static void load_config(void)
 			cfg.grips = atoi(val);
 		else if (!strcmp(name, "size"))
 			cfg.standard = !strcmp(val, "standard");
-		else if (!strcmp(name, "theme")) {
+		else if (!strncmp(name, "theme", 5)) { /* theme, theme_left, theme_right */
 			for (int i = 0; i < NTHEMES; i++)
-				if (!strcmp(val, themes[i].name))
-					theme_use(cfg.theme = i);
+				for (int hand = 0; hand < 2 && !strcmp(val, themes[i].name); hand++)
+					if (!name[5] || !strcmp(name + 5, hand ? "_right" : "_left"))
+						theme_use(hand, i);
 		} else if (!strcmp(name, "stick_rest"))
 			cfg.rest = 1000 * fmax(0, fmin(10, strtod(val, NULL)));
-		else if (!strncmp(name, "tint_", 5)) {
-			for (int i = 0; i < NTINTS; i++)
-				if (!strcmp(val, tints[i].name))
-					cfg.tint[!strcmp(name, "tint_right")] = i;
-		} else if (!strcmp(name, "sticks"))
+		else if (!strncmp(name, "tint_", 5))
+			; /* until 0.14: the themes of each hand took their place */
+		else if (!strcmp(name, "sticks"))
 			cfg.sticks = atoi(val);
 		else if (!strcmp(name, "steam_grips"))
 			cfg.steam_grips = atoi(val);
