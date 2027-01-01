@@ -314,6 +314,9 @@ static void draw_settings(cairo_t *c)
 			{"While Steam runs: trackpads, touch and mouse",
 			 "The Deck's trackpads type: click them, or pull L2 or R2. Steam keeps all other buttons, and gamepads do not type. "
 			 "X or STEAM + X opens Steam's own keyboard. Close Steam to use everything."},
+			{"While Steam runs: all controls",
+			 "While Thumbdeck is open, Steam gets a layout that does nothing on the desktop, and its own back when you close it. "
+			 "STEAM + X opens Thumbdeck. While a Steam game runs, only the trackpads, touch and mouse work."},
 		};
 		card(c, EDGE, 62, INNER, 94, note[steam][0], note[steam][1]);
 		color(c, COL_ACCENT, 1);

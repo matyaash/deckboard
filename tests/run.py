@@ -341,6 +341,40 @@ def test_steam_grips():
     d.tap("R5"); check("and R5 Esc", d.keys(), "Esc"); d.tap("A", "Y"); check("the rest stays Steam's", d.keys(), "")
     os.unlink(P("steam")); d.close()
 
+def test_all_controls_with_steam():
+    """with_steam=3: while the keyboard is open Steam is told to use a layout that does nothing."""
+    tool = P(".steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"); os.makedirs(os.path.dirname(tool), exist_ok=True)
+    open(tool, "w").write(f'#!/bin/sh\nsleep .05\nprintf "%s " "${{1##*/}}" >>"{P("told")}"\n'); os.chmod(tool, 0o755)
+    told = lambda: open(P("told")).read().split() if os.path.exists(P("told")) else []
+    def toggle(d): subprocess.run([BIN, "toggle"], env=d.env, timeout=3); time.sleep(.3)
+    d = Desk(config="with_steam=3\n"); d.chord(); open(P("steam"), "w").close(); time.sleep(.5)
+    check("all controls: Steam starts, it closes", (d.visible(), told()), (False, [])); d.held = set(); d.send(); n = len(d.reports())
+    d.down("A"); toggle(d); d.up("A"); d.keys(); check("all controls: it opens, and Steam is told", (d.visible(), told()), (True, ["769"])); time.sleep(.3); d.shot("steam-all")
+    d.tap("Y", "X", "R2"); check("the buttons type", d.keys(), "Space Bksp Enter")
+    d.tap("A"); d.tap("A"); d.tap("RIGHT"); d.tap("A"); check("A and the D-pad", d.keys(), "g h")
+    d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.tap("L2"); d.left(); check("the trackpads", d.keys(), "w w")
+    d.down("L4"); d.tap("Y"); d.up("L4"); check("the back buttons", d.keys(), "+Ctrl Space -Ctrl")
+    d.down("STEAM"); d.tap("RIGHT", "R2", "Y"); d.up("STEAM"); check("with STEAM held they are Steam's", d.keys(), "")
+    check("only vibration is sent to the controller", {r[:2] for r in d.reports()[n:]}, {"8f"})
+    d.down("B"); time.sleep(.3); check("B closes it, Steam gets nothing back while it is held", (d.visible(), told()), (False, ["769"]))
+    d.up("B"); time.sleep(.4); check("but then", told(), ["769", "413080", "0"]); d.tap("Y"); check("closed: nothing types", d.keys(), "")
+    d.down("STEAM", "X"); time.sleep(.2); check("STEAM + X opens it, and Steam is told before X is let go", (d.visible(), told()[3:]), (True, ["769"])); d.up("X", "STEAM"); time.sleep(.3); d.tap("Y"); check("and it types", d.keys(), "Space")
+    d.chord(); time.sleep(.5); check("STEAM + X closes it too", (d.visible(), d.keys(), told()[3:]), (False, "", ["769", "413080", "0"]))
+    shutil.copy("/bin/sleep", P("reaper")); game = subprocess.Popen([P("reaper"), "30"]); time.sleep(.5); n2 = len(told()); d.chord(); time.sleep(.3); check("a Steam game runs: STEAM + X is Steam's", (d.visible(), told()[n2:]), (False, [])); os.read(d.hid, 65536) # a real controller does not store what nobody reads
+    toggle(d); d.tap("Y"); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.left(); check("opened by touch only the trackpads type, and Steam is not told", (d.keys(), told()[n2:]), ("w", [])); toggle(d); game.kill(); game.wait(); time.sleep(.5); d.held = set(); d.send(); d.keys()
+    for i in range(5): toggle(d)
+    time.sleep(.9); check("opened and closed quickly: the last one counts", (d.visible(), told()[-1]), (True, "769"))
+    helper = lambda: int(subprocess.run(["pgrep", "-P", str(d.proc.pid)], capture_output=True, text=True).stdout.split()[0])
+    os.kill(helper(), signal.SIGKILL); time.sleep(.1); d.tap("B"); time.sleep(.5); check("its helper ended by somebody: it goes on, and Steam gets its own back", (d.proc.poll(), told()[-3:]), (None, ["769", "413080", "0"]))
+    toggle(d); os.kill(helper(), signal.SIGTERM); d.proc.kill(); d.proc.wait(3); time.sleep(.5); check("a crash gives Steam its own back", told()[-3:], ["769", "413080", "0"])
+    d.proc = subprocess.Popen([BIN, "daemon"], env=d.env, stderr=open(P("log"), "a")); time.sleep(.5); toggle(d); time.sleep(.3); n = len(told())
+    os.unlink(P("steam")); time.sleep(.5); d.held = set(); d.send(); d.keys(); d.tap("Y"); check("Steam ends while it is open: it goes on alone", (d.visible(), d.keys()), (True, "Space"))
+    n = len(told()); d.tap("B"); time.sleep(.4); check("and nobody is told any more", told()[n:], [])
+    open(P("steam"), "w").close(); time.sleep(.5); toggle(d); time.sleep(.2); check("a new Steam is told again", told()[n:], ["769"]); d.close(); time.sleep(.4); check("and gets its own back when we end", told()[n:], ["769", "413080", "0"]); os.unlink(P("steam"))
+    d = Desk(config="with_steam=3\n", pad=1); open(P("steam"), "w").close(); time.sleep(.5); toggle(d); time.sleep(.3); d.keys()
+    d.pad("WEST", "NORTH"); d.axis(5, 255); d.axis(5, 0); check("a gamepad types next to Steam too", d.keys(), "Space Bksp Enter")
+    d.pad("EAST"); time.sleep(.5); check("and B closes it", (d.visible(), told()[-3:]), (False, ["769", "413080", "0"])); os.unlink(P("steam")); d.close(); shutil.rmtree(P(".steam"))
+
 def test_menu_while_steam_runs():
     """Opened from the app menu while it stays away because of Steam: the settings say why."""
     d = Desk(config=""); conf = P("cfg/thumbdeck/config"); e = d.env | dict(THUMBDECK_TEST_WINDOW=P("window")); cfgd = lambda: open(conf).read()
@@ -725,7 +759,7 @@ def test_window():
     go(LH); go(K(3)); go(RH); go(K(4)); d.shot("window-two"); check("window: a theme for each hand", kb(), ("0a1420", "1c1513")); check("window: Shift shows the highlight of each", (d.pixel(160 + 24 + 60, 75 + 318 - 62), d.pixel(160 + 936 - 60, 75 + 318 - 62)), ("1fd1c1", "ff8a4c")); go(B); go(K(8)); check("window: both again", kb(), ("282a36", "282a36")); go(RH); go(K(4))
     check("window: the other settings next", go("T_SETTINGS"), "settings"); d.shot("window-settings"); check("window: there and back", (go("T_THEMES"), go("T_SETTINGS")), ("themes", "settings")); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
     spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
-    bar = lambda: d.pixel(160 + 24 + 1, 75 + 62 + 40); plain = bar(); go(C(4, 2)); d.shot("window-steam-pads"); pads_ = bar(); go(C(4, 1)); d.shot("window-steam-touch"); check("window: says what to expect next to Steam", (pads_, bar(), go(C(4, 0)), bar() == plain, plain != pads_), ("1a9fff", "1a9fff", "settings", True, True))
+    bar = lambda: d.pixel(160 + 24 + 1, 75 + 62 + 40); plain = bar(); go(C(4, 3)); d.shot("window-steam-all"); go(C(4, 2)); d.shot("window-steam-pads"); pads_ = bar(); go(C(4, 1)); d.shot("window-steam-touch"); check("window: says what to expect next to Steam", (pads_, bar(), go(C(4, 0)), bar() == plain, plain != pads_), ("1a9fff", "1a9fff", "settings", True, True))
     go(C(3, 3)); d.shot("window-chosen")
     check("window: nothing is saved yet", open(conf).read(), orig)
     script("script", f'echo "$1" >>"{P("did")}"\n'); check("window: Save", (go("SAVE", .5), did()), ("ready", ["--install-only"])); d.shot("window-ready")

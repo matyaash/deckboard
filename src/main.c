@@ -24,6 +24,7 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <systemd/sd-bus.h>
@@ -104,7 +105,7 @@ static const struct {
 	{"Right hand", "theme_right", {0}, {0}},
 	{"Sticks rest in the middle", "stick_rest", {"Off", "0.5 s", "1 s", "2 s"}, {"0", "0.5", "1", "2"}},
 	{"Vibration", "haptics", {"Off", "Light", "Normal", "Strong"}, {"0", "1", "2", "3"}},
-	{"Use with Steam (experimental)", "with_steam", {"Off", "Touch, mouse", "Trackpads too"}, {"0", "2", "1"}},
+	{"Use with Steam (experimental)", "with_steam", {"Off", "Touch, mouse", "Trackpads", "All controls"}, {"0", "2", "1", "3"}},
 	{"Size", "size", {"Compact", "Standard"}, {"compact", "standard"}},
 };
 static bool have_altgr;		/* the ALTGR key is only shown for layouts that use it */
@@ -702,7 +703,7 @@ static int setting_now(enum setting s)
 	case REST: return cfg.rest >= 1500 ? 3 : cfg.rest >= 750 ? 2 : cfg.rest >= 250 ? 1 : 0;
 	case VIBRATION: return cfg.haptics;
 	case SIZE: return cfg.standard;
-	case WITH_STEAM: return cfg.with_steam == 1 ? 2 : cfg.with_steam ? 1 : 0;
+	case WITH_STEAM: return cfg.with_steam == 3 ? 3 : cfg.with_steam == 1 ? 2 : cfg.with_steam ? 1 : 0;
 	default: return 0;
 	}
 }
@@ -1260,12 +1261,91 @@ static bool stay_away(void)
 /* The back buttons too, once the user has switched them off in Steam. */
 static bool steam_grips(void) { return cfg.steam_grips && cfg.with_steam == 1; }
 
+/* Real buttons. The Deck also reports thumbs that merely rest on a trackpad or a stick. */
+#define PRESSED ((B(BI_LPAD_TOUCH) - 1) | B(BI_L3) | B(BI_R3) | B(BI_L4) | B(BI_R4) | B(BI_QAM))
+
+/* with_steam = 3: all controls. Steam can be told to use the layout of a certain app instead of
+ * its desktop layout. So while we are open it gets that of its own interface, 769: the buttons
+ * are actions for that interface, so nothing else gets keys or clicks. Seen on a Deck: no clicks,
+ * X does not open Steam's keyboard, and it changes at once. The mouse still moves, see the shield.
+ * A small process does the telling, one after the other, and gives Steam its desktop layout back
+ * when we are gone, even after a crash. First 413080, the desktop layout itself: after 0 alone
+ * Steam changes nothing until it notices another window, and on Wayland it notices only some. */
+#define HUSH_TIME 300	/* ms; Steam's change is not instant, and the buttons are its own till then */
+static bool hushed;		/* Steam has that layout, or is about to */
+static int64_t hushed_at;
+static int steam_line = -1;	/* to the small process; it ends with this */
+static bool steam_game;		/* one that Steam started is running: it needs its layout, so leave that alone */
+/* So STEAM + X can be ours as well. Steam opens its keyboard when X is let go, and nothing with
+ * the other layout: seeing X go down, there is a moment to change it first. If that is too slow
+ * Steam's keyboard comes, and ours goes as always. */
+static bool chord_with_steam(void) { return cfg.with_steam == 3 && cfg.chord && !steam_game; }
+static void steam_tell(const char *ids)
+{
+	char cmd[700];
+	snprintf(cmd, sizeof cmd, "r=~/.steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote\n"
+		 "for i in %s; do if [ -x \"$r\" ]; then \"$r\" steam://forceinputappid/$i\n" /* never starts Steam */
+		 "elif pgrep -u $(id -u) -x steam; then steam steam://forceinputappid/$i; fi; done >/dev/null 2>&1", ids);
+	if (system(cmd)) {}
+}
+
+static void go_on(int sig) { (void)sig; }
+static void steam_teller(int line)
+{
+	sigset_t none;
+	sigemptyset(&none);
+	setsid();
+	dup2(line, 3);
+	close_range(4, ~0u, 0); /* or the controls would stay taken after a crash */
+	signal(SIGCHLD, SIG_DFL);
+	signal(SIGTERM, go_on); /* ended together with us (pkill), it still has to give Steam its own back */
+	signal(SIGINT, go_on);
+	signal(SIGHUP, go_on);
+	sigprocmask(SIG_SETMASK, &none, NULL);
+	char want = 0, is = 2;
+	for (ssize_t n = 1; n > 0;) {
+		struct pollfd more = {3, POLLIN, 0};
+		do /* only the last wish counts */
+			n = read(3, &want, 1);
+		while (n > 0 && poll(&more, 1, 0) > 0);
+		if (n <= 0)
+			want = 0;
+		if (want != is)
+			steam_tell(want ? "769" : "413080 0");
+		is = want;
+	}
+	_exit(0);
+}
+
+static void hush(bool on)
+{
+	int p[2];
+	hushed = on;
+	if (on)
+		hushed_at = now_ms();
+	for (int i = 0; i < 2; i++) {
+		if (steam_line >= 0) {
+			if (send(steam_line, &(char){on}, 1, MSG_NOSIGNAL) == 1)
+				return;
+			close(steam_line); /* somebody ended it */
+			steam_line = -1;
+		}
+		if (i || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, p) < 0)
+			return;
+		if (fork() == 0)
+			steam_teller(p[0]);
+		close(p[0]);
+		steam_line = p[1];
+	}
+}
+
 /* So with Steam we only listen, and only while we are open. Steam keeps the buttons;
  * its default desktop layout has A for Enter, B for Escape, Y for Space, L1 for Ctrl.
  * We use the trackpads, and L2/R2 while a thumb is on theirs. Steam moves the mouse with
  * them all the same, see the shield. STEAM + X opens Steam's keyboard, then ours goes. */
 static void hide(void);
 static void combine(void);
+static void show_names_of(enum pad_kind k);
 static bool thumbs;		/* a thumb is on a trackpad that Steam uses too */
 static int64_t thumbs_until;	/* its mouse may roll on for a moment */
 static bool mouse_is_thumb(void);
@@ -1329,7 +1409,7 @@ static void thumbs_event(const struct deck_state *st)
 	static const int pad[2][3] = {{BI_LPAD_TOUCH, BI_LPAD_CLICK, BI_L2}, {BI_RPAD_TOUCH, BI_RPAD_CLICK, BI_R2}};
 	const int p[2] = {st->lp, st->rp};
 	uint64_t b = 0, in = st->buttons;
-	for (int i = 0; i < 2 && cfg.with_steam == 1 && !(in & B(BI_STEAM)); i++) {
+	for (int i = 0; i < 2 && cfg.with_steam != 2 && !(in & B(BI_STEAM)); i++) {
 		uint64_t press = B(pad[i][1]) | (cfg.trigger_click ? B(pad[i][2]) : 0);
 		firm[i] = force.press && p[i] >= (firm[i] ? fmin(force.release, force.press * .9) : force.press);
 		if (firm[i])
@@ -1345,7 +1425,15 @@ static void thumbs_event(const struct deck_state *st)
 	built_in.buttons = b & ~stale;
 	if (steam_grips() && !(in & B(BI_STEAM)))
 		built_in.buttons |= in & (B(BI_L4) | B(BI_R4) | B(BI_L5) | B(BI_R5));
-	built_in.sx = built_in.sy = 0;
+	if (hushed) {
+		built_in.buttons = in;
+		if (in & B(BI_STEAM) || now_ms() < hushed_at + HUSH_TIME)
+			ignore_buttons |= in & PRESSED;	/* these are still Steam's */
+		if (in & PRESSED)
+			show_names_of(KIND_DECK);
+	} else {
+		built_in.sx = built_in.sy = 0;
+	}
 	if (b && !mouse_is_thumb())
 		held_on = NULL;
 	if (thumbs != !!b)
@@ -1374,21 +1462,24 @@ static void listen_with_steam(bool on, int64_t now)
 	while (on && listener >= 0 && (r = deck_read(listener, &st)) == 1) {
 		bool x = st.buttons & ~before & B(BI_X);
 		before = st.buttons;
-		if (x && st.buttons & B(BI_STEAM))
+		if (x && st.buttons & B(BI_STEAM) && !chord_with_steam())
 			hide();
-		if (!visible)
+		if (visible || hushed) {
+			thumbs_event(&st);
+		} else if (chord_with_steam()) {
+			built_in = (struct deck_state){.buttons = st.buttons & (B(BI_STEAM) | B(BI_X))};
+			combine();
+			controller_event();
+		} else {
 			break;
-		thumbs_event(&st);
+		}
 	}
-	if (listener >= 0 && (r < 0 || !on || !visible)) {
+	if (listener >= 0 && (r < 0 || !on || !(visible || hushed || chord_with_steam()))) {
 		close(listener);
 		listener = -1;
 		thumbs_event(&(struct deck_state){0});
 	}
 }
-
-/* Real buttons. The Deck also reports thumbs that merely rest on a trackpad or a stick. */
-#define PRESSED ((B(BI_LPAD_TOUCH) - 1) | B(BI_L3) | B(BI_R3) | B(BI_L4) | B(BI_R4) | B(BI_QAM))
 
 /* Programs that look for game controllers (SDL, and with it System Settings as soon as it
  * opens, every 20 seconds) switch the trackpads' mouse off and leave it to the Deck to
@@ -1470,6 +1561,8 @@ static void try_release(void)
 		return;
 	if (hid >= 0 && grabbed)
 		deck_release(hid);
+	if (hushed)
+		hush(false);
 	releasing = grabbed = false;
 }
 
@@ -1658,7 +1751,7 @@ static void rounded(cairo_t *c, double x, double y, double w, double h, double r
 /* Button hint: filled badge with the letter cut out in the key's colour. */
 static void badge(cairo_t *c, const char *s, double x, double cy, uint32_t fg, uint32_t bg)
 {
-	if (steam_running)
+	if (steam_running && !hushed)
 		return; /* the buttons do not reach us */
 	bool wide = g_utf8_strlen(s, -1) > 1;
 	double w = wide ? 23 : 17, h = wide ? 15 : 17;
@@ -1789,7 +1882,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
 	double z = 1 / zoom(); /* our small hints stay small, to leave Steam's labels their room */
 	double hint = y + h - 8 * z, hint_w = w - 4 * z;
-	if (back && cfg.grips && pad_kind == KIND_DECK && (!steam_running || steam_grips()) && !(k->type == PASTE && (fn || shift))) {
+	if (back && cfg.grips && pad_kind == KIND_DECK && (!steam_running || steam_grips() || hushed) && !(k->type == PASTE && (fn || shift))) {
 		color(c, tog || hot ? fg : glyph, 1);
 		rounded(c, x + w - 18 * z, hint - 5.5 * z, 15 * z, 11 * z, 3 * z);
 		cairo_fill(c);
@@ -2310,7 +2403,7 @@ static const struct zwlr_layer_surface_v1_listener shield_listener = {shield_con
 
 static void shield_open(void)
 {
-	if ((steam_running && cfg.with_steam != 1) || !viewporter || !blank_buffer())
+	if ((steam_running && !(cfg.with_steam & 1)) || !viewporter || !blank_buffer())
 		return;
 	for (int i = 0; i < 8; i++) {
 		struct shield *s = &shields[i];
@@ -2350,6 +2443,8 @@ static void now_visible(void)
 	by_dpad = false;
 	ignore_buttons = deck.buttons;
 	releasing = false;
+	if (steam_running && cfg.with_steam == 3 && !hushed && !steam_game)
+		hush(true);
 	if (hid >= 0) {
 		deck_grab(hid);
 		grabbed = true;
@@ -2442,7 +2537,7 @@ static void now_hidden(void)
 	memset(slots, 0, sizeof slots);
 	for (int i = 0; i < NKEYS; i++)
 		keys[i].flash = 0;
-	if (grabbed || pads_taken) {
+	if (grabbed || pads_taken || hushed) {
 		releasing = true;
 		release_time = now_ms() + 3000;
 	}
@@ -3071,7 +3166,7 @@ static bool find_steam(void)
 	DIR *d = opendir("/proc");
 	if (!d)
 		return false;
-	bool found = false;
+	bool found = false, game = false;
 	struct dirent *e;
 	while ((e = readdir(d))) {
 		if (!isdigit((unsigned char)*e->d_name))
@@ -3086,10 +3181,12 @@ static bool find_steam(void)
 		if (n > 0)
 			name[n] = 0;
 		found |= !strcmp(name, "steam\n");
+		game |= !strcmp(name, "reaper\n"); /* Steam starts games with it */
 		if (!strcmp(name, "systemsettings\n") || !strcmp(name, "kcmshell6\n"))
 			settings_seen = now_ms();
 	}
 	closedir(d);
+	steam_game = game;
 	const char *t = getenv("THUMBDECK_TEST_STEAM");
 	return t ? access(t, F_OK) == 0 : found;
 }
@@ -3350,12 +3447,19 @@ int main(int argc, char **argv)
 			bool was_running = steam_running;
 			steam_running = find_steam();
 			if (steam_running && !was_running) { /* it wants the controller */
-				if (stay_away())
+				if (stay_away() || cfg.with_steam == 3) /* it does not listen yet */
 					hide();
 				if (hid >= 0 && grabbed)
 					deck_release(hid);
 				releasing = false;
 				hid_lost();
+			}
+			if (hushed && steam_game)
+				hide();
+			if (!steam_running && steam_line >= 0) { /* nobody to tell, and a new Steam starts afresh */
+				close(steam_line);
+				steam_line = -1;
+				hushed = false;
 			}
 			if (steam_running != was_running) {
 				dirty = true; /* the button hints */
@@ -3382,8 +3486,8 @@ int main(int argc, char **argv)
 		}
 		try_release();
 		bool was_taken = pads_taken;
-		pads_taken = !steam_running && (visible || releasing);
-		if (pads_update(steam_running ? PADS_OFF : pads_taken ? PADS_TAKEN : cfg.chord ? PADS_WATCHED : PADS_OFF)) {
+		pads_taken = (!steam_running || hushed) && (visible || releasing);
+		if (pads_update(steam_running && !hushed ? PADS_OFF : pads_taken ? PADS_TAKEN : cfg.chord ? PADS_WATCHED : PADS_OFF)) {
 			if (hid < 0)
 				show_names_of(pads_kind);
 			combine();
@@ -3449,10 +3553,11 @@ int main(int argc, char **argv)
 			if (sh_mode == SH_ALL)
 				timeout = until(sh_due, timeout, now);
 			timeout = until(grab_time + 1000, timeout, now);
-		} else if (hid >= 0) {
+		} else if (hid >= 0 || listener >= 0) {
 			/* The Deck's controller reports 250 times a second. While hidden, look
 			 * at the queue 20 times a second instead; nothing is lost. */
-			timeout = timeout < 50 ? timeout : 50;
+			int ms = listener >= 0 && built_in.buttons & B(BI_STEAM) ? 5 : 50; /* be quicker than Steam */
+			timeout = timeout < ms ? timeout : ms;
 		}
 		if (releasing)
 			timeout = until(release_time + 1, timeout, now);
@@ -3506,7 +3611,7 @@ int main(int argc, char **argv)
 			}
 		}
 		hid_drain();
-		listen_with_steam(steam_running && visible, now_ms());
+		listen_with_steam(steam_running && (visible || hushed || chord_with_steam()), now_ms());
 		shield_tick(now_ms());
 		watch_mouse();
 		if (pad_news) {

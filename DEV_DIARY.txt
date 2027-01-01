@@ -1273,3 +1273,26 @@ DECISIONS
   KDE's real lock screen. run.py starts its groups by exact name, as "trackpads" also
   started dead_trackpads and the two disturbed each other.
 - Not tried on a Deck or with a real gamepad yet.
+
+
+2027-01-01  TRIAL 0.18.90, not released: all controls while Steam runs (with_steam = 3)
+---------------------------------------------------------------------------------------
+- User wanted it built after trying Steam's layouts by hand. Latest result, with 769 and with
+  480: the trackpads do not move the mouse and Thumbdeck still gets them. In the first test of
+  769 the right trackpad did move it; not explained, so the mouse stays blocked as before.
+- On the branch steam-trial only, and as a file for the user. Off by default, like the other
+  choices. Written in the review thread, read and tested again here.
+- While we are open Steam gets the layout of 769, its own interface, where buttons do nothing
+  on the desktop. So trackpads, sticks, all buttons and gamepads type.
+- The way back: 413080 (desktop layout) first, then 0. A small helper process does the telling,
+  so Steam gets its layout back even if we crash.
+- STEAM + X opens ours: Steam opens its keyboard when X is let go, so we switch the layout when
+  X goes down. Only a Deck can tell if that is quick enough. If not, Steam's keyboard comes,
+  ours goes and Steam's layout is restored.
+- While a game started by Steam runs, its layout is left alone.
+- Steam does not promise that this command stays as it is, so an update of Steam may break it.
+- Known gaps: Xbox + X does not open it next to Steam; a gamepad's right stick may still move
+  the mouse; Steam from Flatpak.
+- Tested with a stand-in for Steam, on real KWin too. NOT TRIED with the real Steam.
+- To decide after the Deck test: is STEAM + X reliable, does everything type exactly once, is
+  everything normal after closing?

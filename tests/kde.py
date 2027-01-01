@@ -326,6 +326,19 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
             touch(300, 130); check("the next tap does", drawn())
             skb = steam_opens(); check("Steam's opens: ours goes", until(lambda: open(P("thumbdeck.state")).read().startswith("hidden")))
             skb.terminate(); skb.wait(); time.sleep(.5)
+        # all controls: a stand-in for Steam's own tool writes down what it is told
+        tool = P(".steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"); os.makedirs(os.path.dirname(tool))
+        open(tool, "w").write(f'#!/bin/sh\nprintf "%s " "${{1##*/}}" >>"{P("told")}"\n'); os.chmod(tool, 0o755)
+        told = lambda: open(P("told")).read().split() if os.path.exists(P("told")) else []
+        conf = P(".config/thumbdeck/config"); before = open(conf).read()
+        open(conf, "w").write(re.sub(r"(?m)^with_steam.*$", "", before) + "\nwith_steam = 3\n"); os.kill(pid(), signal.SIGHUP); time.sleep(.8)
+        if drawn(): tap("B"); time.sleep(.6)
+        n = len(told()); keys(); chord(); time.sleep(.5); check("all controls: STEAM+X opens ours and Steam is told", (drawn(), told()[n:]), (True, ["769"]))
+        tap("A"); tap("A"); check("the buttons type", keys(), [34]); shot("kde-steam-all")
+        tap("B"); time.sleep(.6); check("B closes it and Steam gets its own back", (drawn(), told()[n:]), (False, ["769", "413080", "0"]))
+        n = len(told()); chord(); time.sleep(.3); skb = steam_opens(); check("Steam's keyboard comes all the same: ours goes", until(lambda: open(P("thumbdeck.state")).read().startswith("hidden")))
+        time.sleep(.6); check("and Steam gets its own back", told()[n:], ["769", "413080", "0"]); skb.terminate(); skb.wait(); time.sleep(.5)
+        open(conf, "w").write(before); os.kill(pid(), signal.SIGHUP); time.sleep(.8)
         os.unlink(P("steam")); time.sleep(.5); touch(300, 130); check("Steam closed: it works again", (drawn(), until(grabbed)), (True, True))
         print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
     if "--overview" in sys.argv:
