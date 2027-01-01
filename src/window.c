@@ -295,7 +295,7 @@ static void draw_themes(cairo_t *c)
 static void choices_end(cairo_t *c, bool more)
 {
 	button_at(c, had_config ? "Keep my settings" : "Keep defaults", WIN_W - EDGE - 340, ASIDE_Y, 190, KEEP, false);
-	button_at(c, more ? "Next" : "Save", WIN_W - EDGE - 140, ASIDE_Y, 140, more ? TAB_SETTINGS : SAVE, true);
+	button_at(c, more ? "Next" : for_steam && cfg.with_steam ? "Save and open" : "Save", WIN_W - EDGE - 140, ASIDE_Y, 140, more ? TAB_SETTINGS : SAVE, true);
 }
 
 static void draw_settings(cairo_t *c)
@@ -303,11 +303,21 @@ static void draw_settings(cairo_t *c)
 	static const enum setting order[] = {SIZE, VIBRATION, REST, WITH_STEAM};
 	heading(c, "Make it yours");
 	tabs(c);
-	if (for_steam) {
-		card(c, EDGE, 62, INNER, 90, "Steam is running, so Thumbdeck stays closed",
-		     "Press STEAM + X for Steam's own keyboard. Or choose below how to use Thumbdeck with Steam: it opens when you save.");
+	int steam = setting_now(WITH_STEAM);
+	if (for_steam || steam) { /* what to expect next to Steam */
+		static const char *const note[][2] = {
+			{"Steam is running, so Thumbdeck stays closed",
+			 "Press STEAM + X for Steam's own keyboard. Or choose below how to use Thumbdeck with Steam: it opens when you save."},
+			{"While Steam runs: touch and mouse only",
+			 "Steam keeps the controller, so tap the keys, or click them with the mouse pointer. X or STEAM + X opens Steam's own "
+			 "keyboard. Close Steam to use everything Thumbdeck can do."},
+			{"While Steam runs: trackpads, touch and mouse",
+			 "The Deck's trackpads type: click them, or pull L2 or R2. Steam keeps all other buttons, and gamepads do not type. "
+			 "X or STEAM + X opens Steam's own keyboard. Close Steam to use everything."},
+		};
+		card(c, EDGE, 62, INNER, 94, note[steam][0], note[steam][1]);
 		color(c, COL_ACCENT, 1);
-		cairo_rectangle(c, EDGE, 68, 4, 78);
+		cairo_rectangle(c, EDGE, 68, 4, 82);
 		cairo_fill(c);
 		rounded(c, EDGE - 10, 518, INNER + 20, 63, 6); /* the row it is about */
 		cairo_set_line_width(c, 2);

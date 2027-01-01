@@ -707,6 +707,7 @@ def test_window():
     go(LH); go(K(3)); go(RH); go(K(4)); d.shot("window-two"); check("window: a theme for each hand", kb(), ("0a1420", "1c1513")); go(B); go(K(8)); check("window: both again", kb(), ("282a36", "282a36")); go(RH); go(K(4))
     check("window: the other settings next", go("T_SETTINGS"), "settings"); d.shot("window-settings"); check("window: there and back", (go("T_THEMES"), go("T_SETTINGS")), ("themes", "settings")); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
     spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
+    bar = lambda: d.pixel(160 + 24 + 1, 75 + 62 + 40); plain = bar(); go(C(4, 2)); d.shot("window-steam-pads"); pads_ = bar(); go(C(4, 1)); d.shot("window-steam-touch"); check("window: says what to expect next to Steam", (pads_, bar(), go(C(4, 0)), bar() == plain, plain != pads_), ("1a9fff", "1a9fff", "settings", True, True))
     go(C(3, 3)); d.shot("window-chosen")
     check("window: nothing is saved yet", open(conf).read(), orig)
     script("script", f'echo "$1" >>"{P("did")}"\n'); check("window: Save", (go("SAVE", .5), did()), ("ready", ["--install-only"])); d.shot("window-ready")

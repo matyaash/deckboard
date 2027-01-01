@@ -1200,3 +1200,14 @@ DECISIONS
   the window or "Keep my settings" changes nothing.
 - Found while testing: a choice that was not saved still counted for that last step, and the
   window came back. Fixed before the release.
+
+
+2027-01-01  v0.18.3  What to expect next to Steam
+-------------------------------------------------
+- User likes the "Steam is running" message and wanted the same for the two experimental
+  choices. Each now says what works and what does not, as soon as it is picked and for as
+  long as it is on: touch and mouse only, or the Deck's trackpads with L2 and R2 too.
+- Both say that X or STEAM + X opens Steam's keyboard and that closing Steam gives
+  everything.
+- Opened because of Steam, the button says "Save and open" once it is allowed.
+- With the standard size the message covers the upper rows of the preview. Left like that.
