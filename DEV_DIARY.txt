@@ -1127,3 +1127,16 @@ DECISIONS
   called "deckboard".
 - GOING BACK to a Deckboard: first Remove in the window, then open the old AppImage. It
   does not know the new name, so otherwise both would be installed.
+
+
+2027-01-01  The GitHub page for people who do not know it yet
+-------------------------------------------------------------
+- It was a manual that began with the Steam Deck. Now the front page is short: an
+  animation, what it is for (Steam Deck AND home theater PC), what you get, install, first
+  steps, limits. Everything else moved, word for word, to docs/manual.md.
+- The animation is recorded from the real keyboard on the test desktop, with a simulated
+  gamepad: tools/record-demo.py. The line above it is what the keyboard really typed.
+- docs/images/social-preview.png is the picture for links (GitHub: Settings > General >
+  Social preview). Only the user can set it, like the description and the topics.
+- Limits are said openly (KDE only, steps aside for Steam, made with AI), so that nobody
+  finds out after installing.
