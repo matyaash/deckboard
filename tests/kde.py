@@ -1,5 +1,5 @@
 """Thumbdeck as KDE's virtual keyboard, tested against a real KWin (Plasma 6).
-Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages | --steam | --overview]
+Run as: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH [OLDER_FOLDER] [--languages | --steam | --overview | --lock]
   --switch=deck,plasma,maliit,none  change the keyboard at random for a minute and look for freezes
   --switch=plasma --quit            ask one keyboard to end while KWin is frozen (PLASMA_KEYBOARD: which build)
 Needs kwin_wayland 6, systemsettings, qml6, kwriteconfig6, busctl, python3-jeepney, python3-pil, sway and grim."""
@@ -260,6 +260,24 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         n = []
         for i in range(7): n.append(active()); touch(160, row(4))
         check("six layouts: KDE itself only uses the first four", n, [0, 1, 2, 3, 0, 1, 2])
+        print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
+    if "--lock" in sys.argv: # KDE's real lock screen
+        saver = lambda do: subprocess.run(["busctl", "--user", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", do], env=env, capture_output=True, text=True).stdout
+        if drawn(): chord()
+        chord(); check("open before locking", (drawn(), until(grabbed)), (True, True))
+        saver("Lock"); check("KDE locks the screen", until(lambda: "true" in saver("GetActive"), 10)); time.sleep(3); keys()
+        check("the open keyboard has let go of the controls", grabbed(), False); tap("A"); tap("A"); check("and types nothing", keys(), [])
+        chord(); time.sleep(.4); seen = drawn(); tap("A"); tap("A"); check("STEAM+X: never open without being seen", (seen or not grabbed(), seen or keys() == []), (True, True)); shot("kde-lock-chord")
+        ev("m 600 300", "m 640 420"); time.sleep(1.5); shot("kde-lock-awake") # brings the password field
+        for y in range(380, 620, 20):
+            touch(640, y); time.sleep(.3)
+            if drawn(): break
+        shot("kde-lock-tapped"); check("tapping the password field opens it, to be seen", (drawn(), until(grabbed)), (True, True))
+        keys(); tap("A"); tap("A"); check("and it types", keys(), [34])
+        # the password is not known here, so only the message of unlocking
+        if drawn(): chord()
+        subprocess.run(["busctl", "--user", "emit", "/ScreenSaver", "org.freedesktop.ScreenSaver", "ActiveChanged", "b", "false"], env=env); time.sleep(.4)
+        chord(); check("told that it is unlocked, STEAM+X works again", until(grabbed))
         print("ALL PASSED" if not fails else f"{fails} FAILED"); sys.exit(bool(fails))
     if "--steam" in sys.argv:
         height = lambda: int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0])

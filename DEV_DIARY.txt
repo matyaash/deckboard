@@ -1236,3 +1236,40 @@ DECISIONS
 - Would give: triggers, buttons, sticks and perhaps Xbox and PS controllers with Steam on.
 - NEXT: the user tries it by hand on the Deck. Build only if that works well, as use next to
   Steam is not the main goal.
+
+
+2027-01-01  Tried by the user: Steam's layout 769 on a Deck
+-----------------------------------------------------------
+- After steam://forceinputappid/769 on the desktop: L2 and R2 do not click and X does not
+  open Steam's keyboard. The right trackpad still moves the mouse. STEAM + X: inconclusive.
+  The switch seemed instant, but that is not certain.
+- A separate review thread found that 0 alone may not bring the desktop layout back: 413080
+  first, then 0. It also wrote a trial version ("All controls", with_steam = 3). Not in the
+  program; a decision for later, after the fixes below.
+
+
+2027-01-01  v0.18.5  Six bugs from a code review
+------------------------------------------------
+- The user had v0.18.4 reviewed in a separate thread. Each fix was read and tested again
+  here before it went in.
+- Login check: when the AppImage had been moved or deleted, it started the first AppImage
+  with Thumbdeck or Deckboard in its name. An old Deckboard would install itself next to
+  Thumbdeck, and another program could be started. Now the file must contain our update
+  address. Checked with the real files of 0.18.4 (ours) and 0.16.1 (not ours).
+- Lock screen: an open keyboard stayed open there without being seen, kept the controls and
+  typed into the password. KDE draws its own keyboard panel there but no overlay. Now it
+  closes when the screen locks. Tapping the password field opens it, to be seen. STEAM + X
+  only asks KDE for the panel; Plasma 6.7 may not open it.
+- Ctrl, Alt, Super or Shift on for one key, and that key held: it repeated without the
+  modifier, so Ctrl + C became c, c, c. Such a press does not repeat any more. With the
+  modifier locked or held it does, as before.
+- Gamepads: taken while Xbox + X were still down, so other programs never saw them let go.
+  Now taken once everything is let go.
+- steam_x = 0: closed and opened again at once, the controls were dead for up to 2 s.
+- On a PC each key passed with a stick wrote an error to the log: no Deck to vibrate.
+- Changed from the review's version: a modifier that is on for one key and also held by a
+  finger still repeats, for AltGr as well.
+- Tests: every fix but the log one has a test that fails on 0.18.4. New: kde.py --lock, with
+  KDE's real lock screen. run.py starts its groups by exact name, as "trackpads" also
+  started dead_trackpads and the two disturbed each other.
+- Not tried on a Deck or with a real gamepad yet.

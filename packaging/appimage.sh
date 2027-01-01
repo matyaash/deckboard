@@ -74,14 +74,18 @@ open_window() {
 	[ -t 1 ] || kdialog --title "Thumbdeck Keyboard" --sorry "$help" 2>/dev/null
 	return 1
 }
+# Is it a Thumbdeck? Looks for the address that it gets updates from, without starting it: another
+# program may have such a name, and a Deckboard (up to 0.16.1) would install itself beside us.
+ours() { grep -qaF 'gh-releases-zsync|matyaash|thumbdeck-keyboard|' "$1"; }
 login() {
 	local app was
 	{ read -r app; read -r was; } <"$note" 2>/dev/null || return 0
 	if [ -f "$app" ]; then
-		[ "$(look "$app")" != "$was" ] && [ -x "$app" ] || return 0
+		[ "$(look "$app")" != "$was" ] && [ -x "$app" ] && ours "$app" || return 0
 		"$app" --update-quietly
 	elif [ -d "$(dirname "$app")" ]; then # the folder is there, so it is not just an SD card that is out
-		app=$(find "$HOME/AppImages" "$HOME/Applications" "$HOME/Downloads" "$HOME/Desktop" -maxdepth 2 \( -iname '*thumbdeck*.appimage' -o -iname '*deckboard*.appimage' \) -print -quit 2>/dev/null)
+		app=$(find "$HOME/AppImages" "$HOME/Applications" "$HOME/Downloads" "$HOME/Desktop" -maxdepth 2 \( -iname '*thumbdeck*.appimage' -o -iname '*deckboard*.appimage' \) -print 2>/dev/null |
+			while IFS= read -r app; do if ours "$app"; then printf '%s' "$app"; break; fi; done)
 		if [ -n "$app" ]; then # moved, as Gear Lever does
 			APPIMAGE=$app remember
 			[ -x "$app" ] && "$app" --update-quietly

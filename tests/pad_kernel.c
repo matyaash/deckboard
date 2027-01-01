@@ -134,6 +134,11 @@ int main(void)
 	ev(x, EV_KEY, BTN_X, 0); ev(x, EV_KEY, BTN_MODE, 0);
 	turn(PADS_TAKEN);
 	check("released", !pads.buttons);
+	int held = 0;
+	while ((n = read(app, e, sizeof e)) > 0)
+		for (size_t i = 0; i < n / sizeof *e; i++)
+			held += e[i].type == EV_KEY ? (e[i].value ? 1 : -1) : 0;
+	check("other programs see them let go as well", held == -2); /* they got the presses before */
 	static const struct { int type, code, value, back, bit; const char *name; } m[] = {
 		{EV_KEY, BTN_A, 1, 0, BI_A, "A"}, {EV_KEY, BTN_B, 1, 0, BI_B, "B"}, {EV_KEY, BTN_X, 1, 0, BI_X, "X"},
 		{EV_KEY, BTN_Y, 1, 0, BI_Y, "Y"}, {EV_KEY, BTN_START, 1, 0, BI_MENU, "Menu"}, {EV_KEY, BTN_THUMBL, 1, 0, BI_L3, "LS"},

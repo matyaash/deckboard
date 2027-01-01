@@ -563,6 +563,15 @@ static void end_oneshots(void)
 	shift_used = true;
 }
 
+/* Will the next key use up a modifier? Not one that a finger holds as well. */
+static bool one_shot(void)
+{
+	bool on = (shift & 7) == 1 || (altgr & 7) == 1;
+	for (int i = 0; i < NMODS; i++)
+		on |= (mods[i] & 7) == 1;
+	return on;
+}
+
 static int cycle(int s)
 {
 	return (s & 3) == 0 ? 1 : (s & 3) == 1 ? 2 : 0;
@@ -867,6 +876,8 @@ static void slot_down(struct slot *s, struct key *k)
 	if (k->type == BACKSPACE || (!is_mod(k) && (k->type == ARROW_LEFT || (k->type == ARROW_RIGHT && !fn))) ||
 	    (k->type == CHAR && (!fn || (f >= 0 && fn_keys[f].code >= KEY_HOME))))
 		s->due = now_ms() + LONG_PRESS;
+	if (one_shot())
+		s->due = 0; /* it is for one key press: repeated without it, Ctrl+C would go on as c, c, c */
 	type_key(k);
 }
 
@@ -941,13 +952,13 @@ static void slot_move(struct slot *s, double x, double y)
 			sel = floor((x - s->ext_x) / EXT_W);
 		}
 		sel = sel < 0 ? 0 : sel >= s->nvar ? s->nvar - 1 : sel;
-		if (sel != s->sel && pad && cfg.haptics)
+		if (sel != s->sel && pad && cfg.haptics && buzzer() >= 0)
 			deck_haptic(buzzer(), id == S_RIGHT, 150 * cfg.haptics);
 		s->sel = sel;
 		return;
 	}
 	struct key *k = key_at(x, y);
-	if (k != s->hover && pad && cfg.haptics)
+	if (k != s->hover && pad && cfg.haptics && buzzer() >= 0)
 		deck_haptic(buzzer(), id == S_RIGHT, 150 * cfg.haptics);
 	if (k != s->hover && (id != S_POINTER || (s->hover && k))) /* the mouse may just happen to be there */
 		by_dpad = false;
@@ -2374,11 +2385,30 @@ static void overlay_create(void)
 	wl_surface_commit(surface);
 }
 
+/* On the lock screen KDE draws its own keyboard panel, but no overlay: that would take the
+ * controls and type into the password without being seen. */
+static bool locked;
+static int lock_changed(sd_bus_message *m, void *d, sd_bus_error *e)
+{
+	(void)d, (void)e;
+	int on = 0;
+	locked = sd_bus_message_read(m, "b", &on) >= 0 && on;
+	if (locked)
+		hide();
+	return 0;
+}
+
 /* Open as an overlay: works anywhere, with or without a text field. */
 static void show(void)
 {
 	if (visible || stay_away() || steam_keyboard)
 		return;
+	if (locked) { /* works from Plasma 6.8; before that, tap the password field */
+		if (bus)
+			sd_bus_call_method_async(bus, NULL, "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard",
+						 "forceActivate", NULL, NULL, "");
+		return;
+	}
 	panel_destroy(); /* one KWin chose not to show */
 	overlay_create();
 	now_visible();
@@ -3292,6 +3322,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "thumbdeck: no D-Bus session\n");
 	}
 	layouts_start();
+	if (bus)
+		sd_bus_match_signal_async(bus, NULL, NULL, "/ScreenSaver", "org.freedesktop.ScreenSaver",
+					  "ActiveChanged", lock_changed, NULL, NULL);
 	if (im && im_panel)
 		im_start();
 	/* Only now: while starting we wait for KWin's answers. If it stops us meanwhile it
@@ -3345,6 +3378,7 @@ int main(int argc, char **argv)
 			}
 		} else if (!want_hid && hid >= 0) {
 			hid_lost();
+			hid_check = 0; /* opened again at once, it must not wait */
 		}
 		try_release();
 		bool was_taken = pads_taken;

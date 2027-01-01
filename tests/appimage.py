@@ -33,7 +33,7 @@ def appimage(v, path):
         os.makedirs(d + "/pkg")
         for f in ("setup.sh", "appimage.sh", "config.example", "thumbdeck.svg"): shutil.copy(f"{ROOT}/packaging/{f}", d + "/pkg")
         shutil.copy(f"{ROOT}/packaging/appimage.sh", d + "/AppRun"); open(d + "/pkg/VERSION", "w").write(v + "\n"); script(d + "/pkg/thumbdeck", WINDOW)
-    script(path, f'export APPIMAGE=$(readlink -f "$0"); exec "{d}/AppRun" "$@"\n# {v}\n'); return path
+    script(path, f'export APPIMAGE=$(readlink -f "$0"); exec "{d}/AppRun" "$@"\n# {v} gh-releases-zsync|matyaash|thumbdeck-keyboard|latest|x\n'); return path
 def run(path, *args, do="", answers=()):
     for f in ("asked", "windows", "said"): open(f"{T}/{f}", "w").close()
     open(T + "/answers", "w").write("".join(f"{a}\n" for a in answers)); open(T + "/do", "w").write(do)
@@ -71,7 +71,9 @@ try:
     check("moved by Gear Lever: found again, nothing asked", (login(), where(), have()), ("", moved, ["0.13.0"]))
     away = H + "/card"; os.makedirs(away); os.rename(moved, away + "/Thumbdeck.AppImage"); run(away + "/Thumbdeck.AppImage"); os.rename(away, T + "/card")
     check("on an SD card that is out: nothing asked", (login(), have()), ("", ["0.13.0"])); os.rename(T + "/card", away)
+    other = H + "/Downloads/Deckboard-3.1.5.AppImage"; script(other, f'echo ran >>"{T}/ran"\n') # another program, or ours before 0.17
     os.rename(away + "/Thumbdeck.AppImage", T + "/gone"); asked = login([0]); check("deleted: asks, Keep it keeps it", ("AppImage is gone" in asked, have(), os.path.exists(AUTO)), (True, ["0.13.0"], False))
+    check("something else with such a name is not started", os.path.exists(T + "/ran"), False); os.remove(other)
     os.rename(T + "/gone", app); run(app); os.remove(app); login([9]); check("closing the question keeps it too", have(), ["0.13.0"])
     app = appimage("0.13.0", app); run(app); os.remove(app); login([1]); check("Remove removes everything", (have(), os.path.exists(B), os.path.exists(AUTO)), ([], False, False))
     appimage("0.13.0", app); run(app, do=I); run(app, do="--remove"); rest = [os.path.relpath(os.path.join(d, f), H) for d, _, fs in os.walk(H) for f in fs if f != "kwinrc"]

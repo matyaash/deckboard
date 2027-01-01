@@ -240,6 +240,24 @@ def test_modifiers_and_layer():
     d.chord(); lp(KX["1"], 0); check("and opens without the layer", d.keys(), "1")
     d.close()
 
+def test_held_after_oneshot():
+    """Ctrl once is for one key press, however long that is held."""
+    d = Desk(); d.chord(); d.keys()
+    def press(x, row, sec):
+        d.left(*L(x, ROW[row])) if x < 640 else d.right(*R(x, ROW[row])); b = "LCLICK" if x < 640 else "RCLICK"
+        d.down(b); time.sleep(sec); d.up(b); d.left(); d.right()
+    for x, row, name in ((385, 3, "c"), (1180, 0, "Bksp"), (905, 4, "Left")):
+        press(55, 4, .55); press(x, row, 1); check(f"Ctrl once, then {name} held", d.keys(), f"+Ctrl {name} -Ctrl")
+    press(905, 4, 1); n = d.keys().split(); check("without it an arrow repeats", len(n) > 2 and set(n) == {"Left"}, True)
+    d.down("L4"); press(1180, 0, 1); d.up("L4"); n = d.keys().split(); check("and with the back button held it repeats with Ctrl", (n[0], n[-1], len(n) > 4), ("+Ctrl", "-Ctrl", True))
+    d.close()
+
+def test_reopened_at_once():
+    """steam_x = 0: the controller is only held while open."""
+    d = Desk(config="steam_x = 0\n"); toggle = lambda: (subprocess.run([BIN, "toggle"], env=d.env), time.sleep(.3))
+    toggle(); d.tap("Y"); check("opened from the menu it types", d.keys(), "Space"); d.tap("B"); time.sleep(.2)
+    toggle(); d.tap("Y"); check("closed and opened again, at once too", d.keys(), "Space"); d.close()
+
 def test_steam_and_failures():
     fds = lambda: [os.readlink(f"/proc/{d.proc.pid}/fd/{f}") for f in os.listdir(f"/proc/{d.proc.pid}/fd")]
     env["WAYLAND_DEBUG"] = "client"; d = Desk(config="with_steam=1\n"); del env["WAYLAND_DEBUG"]; d.chord(); d.shot("us"); d.down("L4"); d.keys()
@@ -832,8 +850,9 @@ def test_big_monitor():
     d.close()
 
 if __name__ == "__main__" and len(sys.argv) < 2:
-    # each group has its own desktop, so they can run side by side
-    jobs = [subprocess.Popen([sys.executable, __file__, n[5:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # each group has its own desktop, so they can run side by side. "=" is for exactly that group:
+    # "trackpads" would start dead_trackpads as well, and two of those at once disturb each other
+    jobs = [subprocess.Popen([sys.executable, __file__, "=" + n[5:]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             for n in list(globals()) if n.startswith("test_")]
     for j in jobs: print(j.communicate()[0], end="")
     bad = [j for j in jobs if j.returncode]
@@ -842,7 +861,7 @@ if __name__ == "__main__" and len(sys.argv) < 2:
 elif __name__ == "__main__":
     try:
         for name, f in list(globals().items()):
-            if name.startswith("test_") and (len(sys.argv) < 2 or any(a in name for a in sys.argv[1:])):
+            if name.startswith("test_") and any(a in name or a == "=" + name[5:] for a in sys.argv[1:]):
                 print("--", name[5:]); f()
     finally:
         subprocess.run(["pkill", "-P", str(os.getpid())])

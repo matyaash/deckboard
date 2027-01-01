@@ -17,6 +17,7 @@ enum pad_kind pads_kind;
 
 static struct pad {
 	bool used, taken, no_js_told;
+	bool to_grab;			/* as soon as nothing is held */
 	int event;			/* N in /dev/input/eventN */
 	int fd;
 	enum pad_kind kind;
@@ -136,6 +137,7 @@ static void pad_close(struct pad *p)
 	if (p->fd >= 0)
 		close(p->fd); /* this also ends the grab */
 	p->fd = -1;
+	p->to_grab = false;
 	memset(&p->st, 0, sizeof p->st);
 }
 
@@ -181,6 +183,17 @@ static int find_js(int event)
 
 static const char *test_pad(void) { return getenv("THUMBDECK_TEST_PAD"); }
 
+/* Only once everything is let go. Other programs get nothing after this, so they would
+ * believe for ever that the buttons that opened the keyboard are held. */
+static void pad_grab(struct pad *p)
+{
+	if (!p->to_grab || p->st.buttons || hypot(p->st.sx, p->st.sy) > .3 || hypot(p->st.rx, p->st.ry) > .3)
+		return;
+	p->to_grab = false;
+	if (ioctl(p->fd, EVIOCGRAB, 1) < 0)
+		fprintf(stderr, "thumbdeck: another program holds the gamepad: %s\n", strerror(errno));
+}
+
 static void pad_open(struct pad *p)
 {
 	char path[64];
@@ -196,9 +209,9 @@ static void pad_open(struct pad *p)
 			p->fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (p->fd < 0)
 			return;
-		if (mode == PADS_TAKEN && ioctl(p->fd, EVIOCGRAB, 1) < 0)
-			fprintf(stderr, "thumbdeck: another program holds the gamepad: %s\n", strerror(errno));
 		read_state(p);
+		p->to_grab = mode == PADS_TAKEN;
+		pad_grab(p);
 		return;
 	}
 	int js = find_js(p->event);
@@ -375,6 +388,7 @@ void pads_read(void (*report)(void))
 			}
 			if (!memcmp(&old, &p->st, sizeof old))
 				continue;
+			pad_grab(p);
 			if (old.buttons != p->st.buttons)
 				pads_kind = p->kind;
 			combine();

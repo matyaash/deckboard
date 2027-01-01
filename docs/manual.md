@@ -50,7 +50,7 @@ It is listed as "Thumbdeck Keyboard" under **System Settings > Keyboard > Virtua
 
 - tapping a text field with a finger opens it, leaving the field closes it; a mouse click does not open it;
 - windows make room, so the keyboard does not cover what you type;
-- STEAM + X still opens it anywhere, also without a text field.
+- STEAM + X still opens it anywhere, also without a text field. Only on the lock screen, tap the password field instead.
 
 ![Thumbdeck in KDE's list of virtual keyboards](images/kde-list.png)
 
@@ -97,7 +97,8 @@ Steam's keyboard has none of these. They are second meanings of its keys, for ev
 | Tab | Esc |
 
 Ctrl, Alt and Super work like the Shift key: on for the next key, pressed again they lock (really held
-down, for Alt+Tab or Ctrl+click), once more they are off. They add up. Or hold one and press another key.
+down, for Alt+Tab or Ctrl+click), once more they are off. They add up. Or hold one and press another key. A key pressed with a modifier that
+is on for one key does not repeat when held; with the modifier locked or held it does.
 
 **Shift + Paste** opens the Fn layer: Esc and F1 to F12 in the number row, Print Screen, Insert, Delete, Home,
 End, Page Up, Page Down and the four arrows on the letters, and Ctrl, Alt, Super and Menu in the bottom row
