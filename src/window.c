@@ -25,6 +25,7 @@ static int win_end = -1;
 static bool finger;	/* on the window: what the mouse pointer does meanwhile is no matter */
 static int finger_id;
 static bool managing, had_config, selected = true;
+static bool packaged;		/* installed by the system: it updates and removes it, not this window */
 static bool installing, installed;	/* the work is or was installing, and it is in place */
 static enum page home = MANAGE;	/* where "Back" leads once installed */
 static char have[32], offer[32];	/* the version installed, and the one to change to */
@@ -317,13 +318,14 @@ static void draw_window(cairo_t *c)
 	switch (page) {
 	case INTRO:
 		heading(c, "Welcome to Thumbdeck Keyboard");
-		para(c, "An on-screen keyboard for the Steam Deck that works without Steam. It looks and types like "
-			"the keyboard you know from Steam.", 16, EDGE, 66, INNER, .85);
+		para(c, "An on-screen keyboard you type on with both thumbs, on a Steam Deck or with a gamepad. It looks and types "
+			"like the keyboard you know from Steam, and works without it.", 16, EDGE, 66, INNER, .85);
 		preview(c, 130, 290);
 		para(c, "Close Steam and press STEAM + X to open or close it. On an ordinary gamepad: the Xbox, PS or Home "
-			"button + X (square).\nWhile Steam runs, STEAM + X opens Steam's own keyboard, and Thumbdeck steps aside.\n"
-			"It is installed into your home folder only. Open this file again to update or remove it.",
-		     15, EDGE, 438, INNER, .85);
+			"button + X (square).\nWhile Steam runs, STEAM + X opens Steam's own keyboard, and Thumbdeck steps aside.", 15, EDGE, 438, INNER, .85);
+		para(c, packaged ? "Your system's package manager updates and removes it."
+			: "It is installed into your home folder only. Open this file again to update or remove it.",
+		     15, EDGE, 490, INNER, .85);
 		button_at(c, managing ? "Back" : "Cancel", right - 290, ASIDE_Y, 140, managing ? TO_HOME : CLOSE_IT, false);
 		button_at(c, "Next", right - 140, ASIDE_Y, 140, NEXT, true);
 		break;
@@ -390,10 +392,15 @@ static void draw_window(cairo_t *c)
 	case MANAGE:
 		heading(c, "Thumbdeck Keyboard " VERSION);
 		preview(c, 66, 290);
-		button_at(c, "Check for updates", EDGE, 380, INNER / 2. - 8, LOOK, !updated);
-		button_at(c, "Theme and settings", EDGE + INNER / 2. + 8, 380, INNER / 2. - 8, TO_SETTINGS, false);
-		button_at(c, "Introduction", EDGE, 430, INNER / 2. - 8, TO_INTRO, updated);
-		button_at(c, "Remove\xe2\x80\xa6", EDGE + INNER / 2. + 8, 430, INNER / 2. - 8, TO_REMOVE, false);
+		if (packaged) {
+			button_at(c, "Theme and settings", EDGE, 380, INNER / 2. - 8, TO_SETTINGS, !updated);
+			button_at(c, "Introduction", EDGE + INNER / 2. + 8, 380, INNER / 2. - 8, TO_INTRO, updated);
+		} else {
+			button_at(c, "Check for updates", EDGE, 380, INNER / 2. - 8, LOOK, !updated);
+			button_at(c, "Theme and settings", EDGE + INNER / 2. + 8, 380, INNER / 2. - 8, TO_SETTINGS, false);
+			button_at(c, "Introduction", EDGE, 430, INNER / 2. - 8, TO_INTRO, updated);
+			button_at(c, "Remove\xe2\x80\xa6", EDGE + INNER / 2. + 8, 430, INNER / 2. - 8, TO_REMOVE, false);
+		}
 		if (selected) {
 			para(c, news, 16, EDGE, 490, INNER, .95);
 		} else {
@@ -553,6 +560,38 @@ static void feel_vibration(void)
 	close(fd);
 }
 
+/* The keyboard in the background reads the settings again. */
+static void tell_keyboard(void)
+{
+	pid_t other = 0;
+	int lock = single_instance(&other);
+	if (lock >= 0)
+		close(lock);
+	else if (other > 0)
+		kill(other, SIGHUP);
+}
+
+/* Is it picked in System Settings? setup.sh finds out the same way. */
+static bool picked_in_kde(void)
+{
+	char path[512], line[512];
+	const char *x = getenv("XDG_CONFIG_HOME"), *user = getenv("HOME"), *desktop = getenv("XDG_CURRENT_DESKTOP");
+	if (!desktop || !strstr(desktop, "KDE"))
+		return true;
+	snprintf(path, sizeof path, "%s%s/kwinrc", x && *x ? x : user ? user : "", x && *x ? "" : "/.config");
+	FILE *f = fopen(path, "r");
+	bool wayland = false, yes = false;
+	while (f && fgets(line, sizeof line, f)) {
+		if (*line == '[')
+			wayland = !strncmp(line, "[Wayland]", 9);
+		else if (wayland && !strncmp(line, "InputMethod", 11))
+			yes = strstr(line, "/thumbdeck-virtual-keyboard.desktop");
+	}
+	if (f)
+		fclose(f);
+	return yes;
+}
+
 static void act(int a)
 {
 	dirty = true;
@@ -608,7 +647,9 @@ static void act(int a)
 				changed = true;
 			}
 		page = managing ? MANAGE : READY;
-		if (changed)
+		if (changed && packaged)
+			tell_keyboard();
+		else if (changed)
 			work("--restart", page, "Saving\xe2\x80\xa6"); /* the keyboard reads them when it starts */
 		if (changed)
 			news = "Your settings are saved.";
@@ -840,6 +881,11 @@ static int window_main(const char *mode, const char *version)
 		home = UPDATE;
 	page = managing ? home : INTRO;
 	had_config = access(config_path(), F_OK) == 0;
+	packaged = !strcmp(mode, "settings");
+	if (packaged) {
+		updated = !had_config; /* suggest the introduction */
+		selected = picked_in_kde();
+	}
 	load_config();
 	look = look_of(themes[STEAM_LOOK].c); /* of the window itself, always the same */
 	add_steam_fonts();

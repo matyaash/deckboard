@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Thumbdeck Keyboard
+GenericName=On-screen keyboard
+Comment=Show or hide the on-screen keyboard
+Exec=thumbdeck toggle
+Icon=thumbdeck
+Categories=Utility;Accessibility;
+Keywords=virtual;touch;gamepad;controller;osk;

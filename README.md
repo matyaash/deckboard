@@ -43,6 +43,8 @@ nothing else does. Restart the PC afterwards.
 
 Keep the file: open it again to update, change the settings or remove everything.
 
+On **CachyOS and Arch** you can [build a package](docs/manual.md#as-a-package-on-arch-and-cachyos) instead.
+
 ![Choosing a theme with a live preview](docs/images/installer-themes.png)
 
 ## First steps

@@ -39,7 +39,16 @@ test: build/thumbdeck build/test-pointer build/test-keyboard
 	python3 tests/run.py
 dist: build/thumbdeck
 	packaging/make-dist.sh
-.PHONY: test dist
+.PHONY: test dist install
+# For packages (see packaging/aur). Everyone else uses the AppImage or setup.sh, which install into the home folder.
+PREFIX ?= /usr
+install: build/thumbdeck
+	install -Dm755 build/thumbdeck $(DESTDIR)$(PREFIX)/bin/thumbdeck
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/applications packaging/system/*.desktop
+	install -Dm644 packaging/thumbdeck.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/thumbdeck.svg
+	install -Dm644 packaging/system/60-thumbdeck.rules $(DESTDIR)$(PREFIX)/lib/udev/rules.d/60-thumbdeck.rules
+	install -Dm644 packaging/system/modules-load.conf $(DESTDIR)$(PREFIX)/lib/modules-load.d/thumbdeck.conf
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/doc/thumbdeck-keyboard packaging/config.example DEV_DIARY.txt
 .SECONDARY:
 
 # KDE test, on a machine with Plasma 6: dbus-run-session -- python3 tests/kde.py FOLDER_WITH_SETUP_SH

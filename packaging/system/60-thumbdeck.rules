@@ -1,0 +1,3 @@
+# For whoever sits at this computer: typing, and the controls of a Steam Deck
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+KERNEL=="hidraw*", KERNELS=="*28DE:1205*", TAG+="uaccess"

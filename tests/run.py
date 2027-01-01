@@ -666,6 +666,29 @@ def test_window():
     w = start(); w.terminate(); w.wait(); check("window: without a desktop it says so", subprocess.run([BIN, "window"], env=e | {"WAYLAND_DISPLAY": "none"}).returncode, 3)
     check("window: the keyboard did not notice", (d.keys(), d.visible()), ("", False)); ptr.stdin.close(); ptr.wait(3); d.close()
 
+def test_packaged():
+    """Installed by the system: a settings window that leaves updating and removing to the package manager."""
+    d = Desk(); shutil.rmtree(P("cfg/thumbdeck")); conf = P("cfg/thumbdeck/config"); kwinrc = P("cfg/kwinrc")
+    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], THUMBDECK_TEST_WINDOW=P("window"), XDG_CURRENT_DESKTOP="KDE"); e.pop("THUMBDECK_SCRIPT", None)
+    ptr = subprocess.Popen([POINTER], env=e, stdin=subprocess.PIPE, text=True)
+    state = lambda: open(P("window")).read().splitlines(); widgets = lambda: {int(l.split()[0]): l.split()[1:] for l in state()[1:]}
+    page = lambda: int(state()[0].split()[1])
+    def go(a):
+        x, y = widgets()[a]
+        for l in (f"m {int(x) + 160} {int(y) + 75}", "d", "u"): ptr.stdin.write(l + "\n"); ptr.stdin.flush(); time.sleep(.06)
+        time.sleep(.3)
+    def start():
+        if os.path.exists(P("window")): os.unlink(P("window"))
+        w = subprocess.Popen([BIN, "settings"], env=e); d.wait(lambda: os.path.exists(P("window")) and len(state()) > 2); time.sleep(.2); return w
+    w = start(); d.shot("packaged-first"); check("packaged: no update or remove, but the way to KDE's page", sorted(widgets()), [3, 7, 10, 11])
+    go(11); d.shot("packaged-intro"); check("packaged: the introduction", page(), 0); go(1); go(12); check("packaged: and back", page(), 6)
+    d.chord(); check("packaged: the keyboard is open, Steam's look", d.pixel(450, 800 - 239 + ROW[4] + 12), "0e141b"); d.chord(); pid = d.proc.pid
+    go(10); go(40); go(53); go(5); check("packaged: saved, in a folder that was not there", (page(), sorted(open(conf).read().split("\n"))[1:]), (6, ["theme_left = abyss", "theme_right = abyss"]))
+    time.sleep(.2); d.chord(); check("packaged: the running keyboard has it at once", (d.pixel(450, 800 - 239 + ROW[4] + 12), d.proc.poll(), d.proc.pid), ("0a1420", None, pid))
+    d.shot("packaged-saved"); d.chord(); go(3); w.wait(3)
+    open(kwinrc, "w").write("[Wayland]\nInputMethod[$e]=/usr/share/applications/thumbdeck-virtual-keyboard.desktop\n"); w = start(); check("packaged: picked in KDE", sorted(widgets()), [3, 10, 11]); d.shot("packaged-picked"); go(3); w.wait(3)
+    os.unlink(kwinrc); d.proc.send_signal(signal.SIGTERM); d.proc.wait(3); w = start(); go(10); go(54); go(5); check("packaged: saving without a running keyboard", "theme_left = ember" in open(conf).read(), True); go(3); check("packaged: closes", w.wait(3), 0); d.sway.terminate(); d.sway.wait(5); os.close(d.hid); ptr.stdin.close(); ptr.wait(3)
+
 def test_custom_themes():
     """The editor in the AppImage's window, with a stand-in for KDE's clipboard."""
     import threading

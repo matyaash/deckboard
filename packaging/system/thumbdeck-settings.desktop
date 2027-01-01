@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Thumbdeck Keyboard Settings
+Comment=Introduction, themes and settings of the on-screen keyboard
+Exec=thumbdeck settings
+Icon=thumbdeck
+Categories=Settings;

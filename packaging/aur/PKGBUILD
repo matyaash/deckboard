@@ -1,0 +1,32 @@
+# Maintainer: matyaash
+pkgname=thumbdeck-keyboard
+pkgver=0.17.1
+pkgrel=1
+pkgdesc="On-screen keyboard for KDE Plasma, typed on with both thumbs: Steam Deck trackpads or gamepad sticks. No Steam needed"
+arch=('x86_64')
+url="https://github.com/matyaash/thumbdeck-keyboard"
+license=('BSD-2-Clause')
+depends=('cairo' 'fontconfig' 'glib2' 'glibc' 'hicolor-icon-theme' 'libxkbcommon' 'pango' 'systemd-libs' 'wayland')
+makedepends=('pkgconf')
+optdepends=('kwin: opens it for text fields, when picked as virtual keyboard'
+            'plasma-desktop: emoji picker on the smiley key'
+            'plasma-keyboard: longer lists of accents when a key is held')
+install=$pkgname.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  make
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  [ "$(build/thumbdeck --version)" = "thumbdeck $pkgver" ]
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  make DESTDIR="$pkgdir" install
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THEME-LICENSES.txt
+}

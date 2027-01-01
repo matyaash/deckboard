@@ -745,10 +745,23 @@ static const char *config_path(void)
 	return path;
 }
 
+/* A package cannot make folders in the user's home, setup.sh can. */
+static void make_folder_of(const char *file)
+{
+	char path[512];
+	snprintf(path, sizeof path, "%s", file);
+	for (char *p = path + 1; (p = strchr(p, '/')); p++) {
+		*p = 0;
+		mkdir(path, 0700);
+		*p = '/';
+	}
+}
+
 /* Changes the one line and leaves everything else in the file as it is. */
 static void config_store(const char *name, const char *value)
 {
 	char line[256], have[64], tmp[600];
+	make_folder_of(config_path());
 	snprintf(tmp, sizeof tmp, "%s.new", config_path());
 	FILE *in = fopen(config_path(), "r"), *out = fopen(tmp, "w");
 	bool done = false, newline = true;
@@ -1362,6 +1375,8 @@ static void force_learn(const struct deck_state *old, const struct deck_state *s
 
 static void force_store(void)
 {
+	if (force.changed && force.press)
+		make_folder_of(force_file());
 	FILE *f = force.changed && force.press ? fopen(force_file(), "w") : NULL;
 	if (f) {
 		fprintf(f, "%.0f %.0f\n", force.press, force.release);
@@ -3303,9 +3318,12 @@ int main(int argc, char **argv)
 	}
 	if (!strcmp(cmd, "window")) /* only for appimage.sh */
 		return window_main(argc > 2 ? argv[2] : "", argc > 3 ? argv[3] : "");
+	if (!strcmp(cmd, "settings")) /* installed by a package, see "make install" */
+		return window_main("settings", VERSION) > 0;
 	if (!daemon && !quit && strcmp(cmd, "toggle")) {
-		puts("usage: thumbdeck [toggle|daemon|quit|--version]\n"
+		puts("usage: thumbdeck [toggle|settings|daemon|quit|--version]\n"
 		     "  toggle  show or hide the keyboard (starts it if needed)\n"
+		     "  settings  choose theme, size and more in a window\n"
 		     "  daemon  wait in the background for STEAM + X (KDE does this itself,\n"
 		     "          for the keyboard picked in System Settings)\n"
 		     "  quit    stop the background process");
@@ -3316,6 +3334,7 @@ int main(int argc, char **argv)
 	sigset_t sigs;
 	sigemptyset(&sigs);
 	sigaddset(&sigs, SIGUSR1);
+	sigaddset(&sigs, SIGHUP);
 	sigprocmask(SIG_BLOCK, &sigs, NULL);
 	signal(SIGCHLD, SIG_IGN);
 
@@ -3539,7 +3558,10 @@ int main(int argc, char **argv)
 		if (p[1].revents) {
 			struct signalfd_siginfo si;
 			while (read(sfd, &si, sizeof si) == sizeof si) {
-				if (visible)
+				if (si.ssi_signo == SIGHUP) { /* changed in the settings window */
+					hide();
+					load_config();
+				} else if (visible)
 					hide();
 				else
 					show();

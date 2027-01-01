@@ -26,6 +26,24 @@ Or without AppImage: unpack `thumbdeck-VERSION.tar.gz` from the
 
 Pick Thumbdeck Keyboard under **System Settings > Keyboard > Virtual Keyboard**, close Steam and press **STEAM + X**. You can also start "Thumbdeck Keyboard" from the app menu or pin it to the taskbar.
 
+### As a package on Arch and CachyOS
+
+It will be in the AUR as `thumbdeck-keyboard` once the AUR accepts new accounts again. Until then build the same package
+yourself:
+
+    sudo pacman -S --needed base-devel git
+    git clone https://github.com/matyaash/thumbdeck-keyboard
+    cd thumbdeck-keyboard/packaging/aur
+    makepkg -si
+
+The package already brings the permission to type. Themes, settings and the introduction are in the app menu under
+"Thumbdeck Keyboard Settings". To update, run `git pull` and `makepkg -si` again; to remove it, `sudo pacman -Rns
+thumbdeck-keyboard` (your settings in `~/.config/thumbdeck` stay).
+
+Use either the AppImage or the package: with both, the copy in your home folder is the one that runs. Changing over,
+choose Remove in the AppImage's window first. That deletes your settings too, so copy `~/.config/thumbdeck/config`
+if you want to keep them. The `setup.sh` commands below are not for the package.
+
 ## Use it as KDE's virtual keyboard
 
 It is listed as "Thumbdeck Keyboard" under **System Settings > Keyboard > Virtual Keyboard**. Pick it there and:

@@ -1,0 +1,16 @@
+post_install() {
+  # Lets whoever sits at this computer type with it right away, without a restart.
+  modprobe -q uinput 2>/dev/null
+  udevadm control --reload 2>/dev/null
+  udevadm trigger --subsystem-match=misc --sysname-match=uinput 2>/dev/null
+  cat <<'EOF'
+Thumbdeck Keyboard: pick it under System Settings > Keyboard > Virtual Keyboard.
+Introduction, themes and settings: "Thumbdeck Keyboard Settings" in the app menu.
+If you installed it with the AppImage before, open that and choose Remove: a copy in your
+home folder is used instead of this one.
+EOF
+}
+
+post_upgrade() {
+  echo "Thumbdeck Keyboard: the new version starts at the next login."
+}
