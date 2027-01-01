@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -3177,7 +3178,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (!strcmp(cmd, "window")) /* only for appimage.sh */
-		return window_main(argc > 2 && !strcmp(argv[2], "manage"));
+		return window_main(argc > 2 ? argv[2] : "", argc > 3 ? argv[3] : "");
 	if (!daemon && !quit && strcmp(cmd, "toggle")) {
 		puts("usage: deckboard [toggle|daemon|quit|--version]\n"
 		     "  toggle  show or hide the keyboard (starts it if needed)\n"

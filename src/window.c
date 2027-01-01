@@ -1,4 +1,4 @@
-/* The window of the AppImage: introduction, installing, and the settings with a preview.
+/* The window of the AppImage: introduction, installing, settings with a preview, updating, removing.
  * Part of main.c, as the preview is drawn by the very code that draws the keyboard.
  * packaging/appimage.sh runs it and does the work. */
 #include "xdg-decoration-unstable-v1.h"
@@ -6,10 +6,10 @@
 
 enum { WIN_W = 960, WIN_H = 650, EDGE = 24, INNER = WIN_W - 2 * EDGE, ASIDE_Y = WIN_H - 58 };
 /* How it ended, for appimage.sh. Anything else means that the window could not be shown. */
-enum { END_CLOSED = 0, END_UPDATE = 10, END_REMOVE = 11, END_NO_WINDOW = 3 };
-enum page { INTRO, WAYS, BUSY, TROUBLE, SETTINGS, READY, MANAGE } page;
-enum act { NONE, NEXT, BACK, CLOSE_IT, INSTALL, GO_ON, SAVE, KEEP, KDE_PAGE, UPDATE_IT, REMOVE_IT, TO_SETTINGS, TO_INTRO, TO_MANAGE,
-	   CHOICE = 100 };
+enum { END_CLOSED = 0, END_REPLACED = 12 /* a newer AppImage is in place: run that */, END_NO_WINDOW = 3 };
+enum page { INTRO, WAYS, BUSY, TROUBLE, SETTINGS, READY, MANAGE, UPDATE, REMOVE, GONE, FETCHED } page;
+enum act { NONE, NEXT, BACK, CLOSE_IT, INSTALL, SAVE, KEEP, KDE_PAGE, LOOK, TO_REMOVE, TO_SETTINGS, TO_INTRO, TO_HOME,
+	   UPDATE_IT, REMOVE_IT, CHOICE = 100 };
 
 static struct wl_surface *win;
 static struct xdg_wm_base *wm_base;
@@ -22,7 +22,13 @@ static int nwidgets, held;	/* the action pressed and not let go yet */
 static int win_end = -1;
 static bool finger;	/* on the window: what the mouse pointer does meanwhile is no matter */
 static int finger_id;
-static bool managing, had_config, selected;
+static bool managing, had_config, selected = true;
+static bool installing, installed;	/* the work is or was installing, and it is in place */
+static enum page home = MANAGE;	/* where "Back" leads once installed */
+static char have[32], offer[32];	/* the version installed, and the one to change to */
+static bool updated;		/* just now */
+static bool offer_here;		/* it is this file, so nothing to download */
+static const char *doing = "", *news = "";
 static int before[NSETTINGS], about;	/* the settings as they were; the one explained */
 static char report[4096];
 static int report_fd = -1;
@@ -124,6 +130,17 @@ static void heading(cairo_t *c, const char *s)
 	text(c, s, 26, PANGO_WEIGHT_BOLD, EDGE, INNER, 0, 36);
 }
 
+static bool older(const char *a, const char *b) /* version numbers */
+{
+	int x[3] = {0}, y[3] = {0};
+	sscanf(a, "%d.%d.%d", x, x + 1, x + 2);
+	sscanf(b, "%d.%d.%d", y, y + 1, y + 2);
+	for (int i = 0; i < 3; i++)
+		if (x[i] != y[i])
+			return x[i] < y[i];
+	return false;
+}
+
 static void draw_settings(cairo_t *c)
 {
 	static const enum setting order[] = {SIZE, TINT_LEFT, TINT_RIGHT, VIBRATION, REST, WITH_STEAM};
@@ -176,7 +193,7 @@ static void draw_window(cairo_t *c)
 			"button + X (square).\nWhile Steam runs, STEAM + X opens Steam's own keyboard, and Deckboard steps aside.\n"
 			"It is installed into your home folder only. Open this file again to update or remove it.",
 		     15, EDGE, 438, INNER, .85);
-		button_at(c, managing ? "Back" : "Cancel", right - 290, ASIDE_Y, 140, managing ? TO_MANAGE : CLOSE_IT, false);
+		button_at(c, managing ? "Back" : "Cancel", right - 290, ASIDE_Y, 140, managing ? TO_HOME : CLOSE_IT, false);
 		button_at(c, "Next", right - 140, ASIDE_Y, 140, NEXT, true);
 		break;
 	case WAYS: {
@@ -201,20 +218,21 @@ static void draw_window(cairo_t *c)
 			"Shift + Paste shows the F keys and arrows. Shift + globe opens the settings.\n"
 			"The globe switches between the languages you set up in KDE.", 15, EDGE, 462, INNER, .85);
 		button_at(c, "Back", right - 290, ASIDE_Y, 140, BACK, false);
-		button_at(c, managing ? "Done" : "Install", right - 140, ASIDE_Y, 140, managing ? TO_MANAGE : INSTALL, true);
+		button_at(c, managing ? "Done" : "Install", right - 140, ASIDE_Y, 140, managing ? TO_HOME : INSTALL, true);
 		break;
 	}
 	case BUSY:
 		color(c, COL_TEXT, 1);
-		text(c, after_work == SETTINGS ? "Installing\xe2\x80\xa6" : "Saving\xe2\x80\xa6", 22, PANGO_WEIGHT_NORMAL, 0, WIN_W, .5, WIN_H / 2.);
+		text(c, doing, 22, PANGO_WEIGHT_NORMAL, 0, WIN_W, .5, WIN_H / 2.);
 		break;
 	case TROUBLE:
-		heading(c, after_work == SETTINGS ? "Installed, but something is missing" : "That did not work");
+		heading(c, installed ? "Installed, but something is missing" : "That did not work");
 		para(c, report, 13, EDGE, 66, INNER, .85);
-		if (after_work == SETTINGS)
+		if (installed)
 			para(c, "To copy text from here, run this file in Konsole with  --setup check  after its name.",
 			     13, EDGE, ASIDE_Y + 1, 620, .7);
-		button_at(c, after_work == SETTINGS ? "Next" : "Close", right - 140, ASIDE_Y, 140, after_work == SETTINGS ? GO_ON : CLOSE_IT, true);
+		button_at(c, installed ? "Next" : managing ? "Back" : "Close", right - 140, ASIDE_Y, 140,
+			  managing ? TO_HOME : installed ? TO_SETTINGS : CLOSE_IT, true);
 		break;
 	case SETTINGS:
 		draw_settings(c);
@@ -234,11 +252,54 @@ static void draw_window(cairo_t *c)
 	case MANAGE:
 		heading(c, "Deckboard " VERSION " is installed");
 		preview(c, 66, 290);
-		button_at(c, "Check for updates", EDGE, 380, INNER / 2. - 8, UPDATE_IT, true);
+		button_at(c, "Check for updates", EDGE, 380, INNER / 2. - 8, LOOK, !updated);
 		button_at(c, "Settings", EDGE + INNER / 2. + 8, 380, INNER / 2. - 8, TO_SETTINGS, false);
-		button_at(c, "Introduction", EDGE, 430, INNER / 2. - 8, TO_INTRO, false);
-		button_at(c, "Remove\xe2\x80\xa6", EDGE + INNER / 2. + 8, 430, INNER / 2. - 8, REMOVE_IT, false);
+		button_at(c, "Introduction", EDGE, 430, INNER / 2. - 8, TO_INTRO, updated);
+		button_at(c, "Remove\xe2\x80\xa6", EDGE + INNER / 2. + 8, 430, INNER / 2. - 8, TO_REMOVE, false);
+		if (selected) {
+			para(c, news, 16, EDGE, 490, INNER, .95);
+		} else {
+			para(c, "Deckboard is not picked as KDE's virtual keyboard yet. It stays off until you pick it there "
+				"and click Apply.", 16, EDGE, 486, INNER, .95);
+			button_at(c, "Open KDE's page", EDGE, 540, 190, KDE_PAGE, false);
+		}
 		button_at(c, "Close", right - 140, ASIDE_Y, 140, CLOSE_IT, false);
+		break;
+	case UPDATE: {
+		bool back = older(offer, have);
+		char s[300];
+		snprintf(s, sizeof s, back ? "Go back to Deckboard %s?" : "Update to Deckboard %s", offer);
+		heading(c, s);
+		preview(c, 66, 290);
+		snprintf(s, sizeof s, "You have version %s. Your settings stay as they are.\n%s", have,
+			 back ? "This file is an older version than the one installed."
+			 : offer_here ? "Afterwards you can look at the introduction and change the settings."
+			 : "It is about 1 MB, from GitHub, and takes the place of this file.");
+		para(c, s, 17, EDGE, 378, INNER, .95);
+		if (home == UPDATE)
+			button_at(c, "Remove\xe2\x80\xa6", EDGE, ASIDE_Y, 140, TO_REMOVE, false);
+		button_at(c, "Not now", right - 290, ASIDE_Y, 140, home == UPDATE ? CLOSE_IT : TO_HOME, false);
+		button_at(c, back ? "Go back" : "Update", right - 140, ASIDE_Y, 140, UPDATE_IT, true);
+		break;
+	}
+	case REMOVE:
+		heading(c, "Remove Deckboard?");
+		para(c, "This deletes the keyboard and its settings from your home folder. If Deckboard is picked as KDE's "
+			"virtual keyboard, that is set to \"None\".\nThis file stays. You can install from it again, or delete it.",
+		     17, EDGE, 70, INNER, .95);
+		button_at(c, "Cancel", right - 290, ASIDE_Y, 140, TO_HOME, false);
+		button_at(c, "Remove", right - 140, ASIDE_Y, 140, REMOVE_IT, true);
+		break;
+	case GONE: {
+		const char *more = strstr(report, "The permission");
+		heading(c, "Deckboard is removed");
+		para(c, "You can delete this file too.", 17, EDGE, 70, INNER, .95);
+		if (more)
+			para(c, more, 13, EDGE, 120, INNER, .85);
+		button_at(c, "Close", right - 140, ASIDE_Y, 140, CLOSE_IT, true);
+		break;
+	}
+	case FETCHED:
 		break;
 	}
 	const char *t = getenv("DECKBOARD_TEST_WINDOW"); /* where the buttons are */
@@ -254,13 +315,17 @@ static void draw_window(cairo_t *c)
 
 /* ---------- work, done by appimage.sh meanwhile ---------- */
 
-static void work(const char *what, enum page then)
+static void work(const char *what, enum page then, const char *busy)
 {
 	int p[2];
 	const char *script = getenv("DECKBOARD_SCRIPT");
 	report_len = 0;
 	*report = 0;
 	after_work = then;
+	doing = busy;
+	installing = !strcmp(what, "--install-only");
+	installed = false;
+	news = "";
 	page = BUSY;
 	if (!script || pipe2(p, O_CLOEXEC) < 0) {
 		page = TROUBLE;
@@ -280,6 +345,7 @@ static void work(const char *what, enum page then)
 	report_fd = p[0];
 }
 
+static void settings_begin(void);
 static void work_done(void)
 {
 	int st = 0;
@@ -288,14 +354,30 @@ static void work_done(void)
 	waitpid(worker, &st, 0);
 	dirty = true;
 	if (!WIFEXITED(st) || WEXITSTATUS(st)) {
-		if (after_work == SETTINGS)
-			after_work = TROUBLE; /* not installed */
 		page = TROUBLE;
 		return;
 	}
 	page = after_work;
-	if (page != SETTINGS)
+	if (page == FETCHED)
+		win_end = END_REPLACED;
+	if (page == UPDATE) { /* the answer is the newest version, or nothing */
+		report[strcspn(report, "\n")] = 0;
+		snprintf(offer, sizeof offer, "%.31s", report);
+		offer_here = false;
+		if (!*offer) {
+			page = home;
+			news = "You have the newest version.";
+		}
+	}
+	if (!installing)
 		return;
+	installed = true;
+	home = MANAGE;
+	updated = managing && *have && older(have, VERSION);
+	if (managing && *have && strcmp(have, VERSION))
+		news = older(VERSION, have) ? "You are back at this version. Your settings are kept."
+		     : "Deckboard is updated. Your settings are kept.";
+	snprintf(have, sizeof have, "%s", VERSION);
 	selected = !strstr(report, "Last step:");
 	/* Only what needs attention: from the first problem to the hints that follow. */
 	char *bad = strstr(report, "PROBLEM:"), *end = bad ? strstr(bad, "\nLast step:") : NULL;
@@ -306,6 +388,8 @@ static void work_done(void)
 	if (bad) {
 		memmove(report, bad, strlen(bad) + 1);
 		page = TROUBLE;
+	} else if (page == SETTINGS) {
+		settings_begin();
 	}
 }
 
@@ -342,9 +426,9 @@ static void act(int a)
 	case NEXT: page = WAYS; break;
 	case BACK: case TO_INTRO: page = INTRO; break;
 	case CLOSE_IT: win_end = END_CLOSED; break;
-	case INSTALL: work("--install-only", SETTINGS); break;
-	case GO_ON: case TO_SETTINGS: settings_begin(); break;
-	case TO_MANAGE: page = MANAGE; break;
+	case INSTALL: work("--install-only", SETTINGS, "Installing\xe2\x80\xa6"); break;
+	case TO_SETTINGS: settings_begin(); break;
+	case TO_HOME: page = home; break;
 	case KEEP:
 		for (int i = 0; i < NSETTINGS; i++)
 			setting_set(i, before[i]);
@@ -359,7 +443,9 @@ static void act(int a)
 			}
 		page = managing ? MANAGE : READY;
 		if (changed)
-			work("--restart", page); /* the keyboard reads them when it starts */
+			work("--restart", page, "Saving\xe2\x80\xa6"); /* the keyboard reads them when it starts */
+		if (changed)
+			news = "Your settings are saved.";
 		break;
 	}
 	case KDE_PAGE:
@@ -370,8 +456,15 @@ static void act(int a)
 		}
 		win_end = END_CLOSED;
 		break;
-	case UPDATE_IT: win_end = END_UPDATE; break;
-	case REMOVE_IT: win_end = END_REMOVE; break;
+	case LOOK: work("--look", UPDATE, "Looking for updates\xe2\x80\xa6"); break;
+	case UPDATE_IT:
+		if (offer_here)
+			work("--install-only", MANAGE, "Installing\xe2\x80\xa6");
+		else
+			work("--fetch", FETCHED, "Downloading\xe2\x80\xa6");
+		break;
+	case TO_REMOVE: page = REMOVE; break;
+	case REMOVE_IT: work("--remove", GONE, "Removing\xe2\x80\xa6"); break;
 	}
 }
 
@@ -432,7 +525,12 @@ static void tl_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, 
 	win_w = w > 0 ? w : WIN_W;
 	win_h = h > 0 ? h : WIN_H;
 }
-static void tl_close(void *d, struct xdg_toplevel *t) { (void)d, (void)t; win_end = END_CLOSED; }
+static void tl_close(void *d, struct xdg_toplevel *t)
+{
+	(void)d, (void)t;
+	if (report_fd < 0) /* not in the middle of installing */
+		win_end = END_CLOSED;
+}
 static const struct xdg_toplevel_listener tl_listener = {.configure = tl_configure, .close = tl_close};
 
 static int under(void)
@@ -558,11 +656,18 @@ static void win_global(void *d, struct wl_registry *r, uint32_t name, const char
 static void win_global_gone(void *d, struct wl_registry *r, uint32_t name) { (void)d, (void)r, (void)name; }
 static const struct wl_registry_listener win_registry = {win_global, win_global_gone};
 
-/* "deckboard window": for a first install, "deckboard window manage": when installed. */
-static int window_main(bool manage)
+/* mode: "" for a first install; "manage" when installed; "update" when another version is
+ * installed; "now" to go and install without asking, as that was done already. */
+static int window_main(const char *mode, const char *version)
 {
-	managing = manage;
-	page = manage ? MANAGE : INTRO;
+	prctl(PR_SET_NAME, "deckboard-setup"); /* setup.sh looks whether "deckboard" runs */
+	snprintf(have, sizeof have, "%s", version);
+	snprintf(offer, sizeof offer, "%s", VERSION);
+	managing = *mode;
+	offer_here = true;
+	if (!strcmp(mode, "update"))
+		home = UPDATE;
+	page = managing ? home : INTRO;
 	had_config = access(config_path(), F_OK) == 0;
 	load_config();
 	add_steam_fonts();
@@ -596,6 +701,8 @@ static int window_main(bool manage)
 		zxdg_toplevel_decoration_v1_set_mode(zxdg_decoration_manager_v1_get_toplevel_decoration(decorations, top),
 						     ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 	wl_surface_commit(win);
+	if (!strcmp(mode, "now"))
+		act(UPDATE_IT);
 	while (win_end < 0) {
 		while (wl_display_prepare_read(display) != 0)
 			wl_display_dispatch_pending(display);

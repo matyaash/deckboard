@@ -874,3 +874,21 @@ DISCOVERY
 
 STILL OPEN
 - Not tried on a real Deck: the window by touch and trackpad, and feeling the vibration.
+
+
+2027-01-01  v0.13.1  One window for everything, updates too
+-----------------------------------------------------------
+- From the user: the new window only showed when the installed version was the same as the
+  file's. Updating still asked with KDE's plain dialogs, so whoever updates never saw it.
+
+DECISIONS
+- All of it is in our window now: update, go back to an older version, look for updates,
+  remove. After an update it highlights "Introduction", with the settings next to it. It
+  does not force the introduction on someone who updates often.
+- So the plain questions are gone, and the script got shorter. Left are the question at login
+  when the AppImage is gone, and a hint to use Konsole if the window can't open.
+- An update started from 0.12.0 or 0.13.0 ends in the new window too.
+
+ALSO FIXED
+- Closing the window while it installs no longer cuts that off.
+- The check "is Deckboard running?" could take the window itself for the keyboard.

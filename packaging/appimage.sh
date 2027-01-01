@@ -15,16 +15,6 @@ file=Deckboard-x86_64.AppImage
 installed() { cat "$base/current/VERSION" 2>/dev/null; }
 look() { stat -Lc '%s %Y' -- "$1" 2>/dev/null; }
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
-ask() { # text, then up to three buttons; prints the number of the one chosen, 0 for none
-	local r=0
-	case $# in
-	2) kdialog --title Deckboard --icon "$pkg/deckboard.svg" --msgbox "$1" --ok-label "$2" ;;
-	3) kdialog --title Deckboard --icon "$pkg/deckboard.svg" --yesno "$1" --yes-label "$2" --no-label "$3" ;;
-	4) kdialog --title Deckboard --icon "$pkg/deckboard.svg" --yesnocancel "$1" --yes-label "$2" --no-label "$3" --cancel-label "$4" ;;
-	esac 2>/dev/null || r=$?
-	case $r in 0) echo 1 ;; 1) echo 2 ;; 2) echo $(($# == 4 ? 3 : 0)) ;; *) echo 0 ;; esac
-}
-say() { ask "$1" OK >/dev/null; }
 notice() { kdialog --title Deckboard --passivepopup "$1" 10 2>/dev/null & }
 
 remember() { # so that the login check knows the AppImage
@@ -43,58 +33,45 @@ OnlyShowIn=KDE;
 EOF
 }
 install() { "$pkg/setup.sh" install 2>&1 && remember; }
-install_window() {
-	local out problems
-	if ! out=$(install); then say "Installing did not work:"$'\n\n'"$out"; return 1; fi
-	problems=$(printf '%s\n' "$out" | sed -n '/^PROBLEM/,$p' | grep -v '^Last step\|^Then close\|^Deckboard is the' || true)
-	[ -z "$problems" ] || say "Deckboard is installed, but something is missing:"$'\n\n'"$problems"
-	if printf '%s\n' "$out" | grep -q '^Last step'; then
-		[ "$(ask "Deckboard $(installed) is installed."$'\n\n'"Last step: pick Deckboard as your virtual keyboard and click Apply. Then close Steam and press STEAM + X." "Open settings" Later)" != 1 ] ||
-			(env -u LD_LIBRARY_PATH setsid -f systemsettings kcm_virtualkeyboard >/dev/null 2>&1)
-	elif [ -z "$problems" ]; then
-		say "Deckboard $(installed) is installed and ready."
-	fi
-}
-remove_window() {
-	[ "$(ask "Remove Deckboard and its settings?" Remove Cancel)" = 1 ] || return 0
-	"$base/current/setup.sh" uninstall >/dev/null 2>&1
-	say "Deckboard is removed. You can delete the AppImage too."
-}
-# Fetch the newest AppImage, check it, put it in this one's place and let it install itself.
-update_window() {
-	local tag dir sum
+remove() { "$base/current/setup.sh" uninstall 2>&1; }
+# Prints the newest version if it is newer than the one installed.
+look_for_update() {
+	local tag
 	tag=$(curl -fsSLI -m 20 -o /dev/null -w '%{url_effective}' "$repo/releases/latest" 2>/dev/null); tag=${tag##*/v}
-	if ! [[ $tag =~ ^[0-9]+(\.[0-9]+)+$ ]]; then say "Could not look for updates. Is there an internet connection?"; return; fi
-	if ! newer "$tag" "$(installed)"; then say "Deckboard $(installed) is the newest version."; return; fi
-	[ "$(ask "Deckboard $tag is available. You have $(installed)." Update "Not now")" = 1 ] || return 0
+	if ! [[ $tag =~ ^[0-9]+(\.[0-9]+)+$ ]]; then echo "Could not look for updates. Is there an internet connection?"; return 1; fi
+	! newer "$tag" "$(installed)" || echo "$tag"
+}
+# Fetches the newest AppImage, checks it and puts it in this one's place.
+fetch() {
+	local tag dir sum
+	tag=$(look_for_update) || { echo "$tag"; return 1; }
 	dir=$(dirname "$APPIMAGE")
-	[ -w "$dir" ] || { say "Cannot write to $dir. Move the AppImage to a folder of yours first."; return; }
+	[ -w "$dir" ] || { echo "Cannot write to $dir. Move the AppImage to a folder of yours first."; return 1; }
 	sum=$(curl -fsSL -m 20 "$repo/releases/download/v$tag/$file.sha256" 2>/dev/null | cut -d ' ' -f 1)
 	if curl -fsSL -m 300 -o "$APPIMAGE.new" "$repo/releases/download/v$tag/$file" 2>/dev/null &&
 		[ -n "$sum" ] && [ "$(sha256sum <"$APPIMAGE.new" | cut -d ' ' -f 1)" = "$sum" ]; then
-		chmod +x "$APPIMAGE.new" && mv -f -- "$APPIMAGE.new" "$APPIMAGE" && exec "$APPIMAGE" --install
+		chmod +x "$APPIMAGE.new" && mv -f -- "$APPIMAGE.new" "$APPIMAGE" && return 0
 	fi
 	rm -f -- "$APPIMAGE.new"
-	say "The download did not work or was damaged. Nothing has changed."
+	echo "The download did not work or was damaged. Nothing has changed."
+	return 1
 }
-window() {
-	local have mine how="" r=3; have=$(installed); mine=$(cat "$pkg/VERSION")
-	if [ -z "$have" ] || [ "$have" = "$mine" ]; then # our own window, with a preview
-		[ -n "$have" ] && { how=manage; remember; }
-		DECKBOARD_SCRIPT=$pkg/appimage.sh "$pkg/deckboard" window $how 2>/dev/null; r=$?
-		case $r in 10) update_window ;; 11) remove_window ;; esac
-	fi
-	case $r in 0 | 10 | 11) return 0 ;; esac
-	# An update, or the window could not be shown: plain questions.
-	if [ -z "$have" ]; then
-		[ "$(ask "Deckboard $mine is an on-screen keyboard for the Steam Deck that works without Steam."$'\n\n'"Install it into your home folder?" Install Cancel)" = 1 ] && install_window
-	elif [ "$have" = "$mine" ]; then
-		case $(ask "Deckboard $have is installed." "Check for updates" Remove Close) in 1) update_window ;; 2) remove_window ;; esac
-	else
-		local verb="Update to $mine"; newer "$have" "$mine" && verb="Go back to $mine"
-		case $(ask "Deckboard $have is installed. This file is version $mine." "$verb" Remove Cancel) in 1) install_window ;; 2) remove_window ;; esac
-	fi
-	return 0
+# The window does the talking and calls this script for the work, see src/window.c.
+window() { # how to start it
+	local r=0
+	DECKBOARD_SCRIPT=$pkg/appimage.sh "$pkg/deckboard" window "$1" "$(installed)" 2>/dev/null || r=$?
+	[ $r != 12 ] || exec "$APPIMAGE" --install # the newer one
+	return $r
+}
+open_window() {
+	local have; have=$(installed)
+	if [ -z "$have" ]; then window ""
+	elif [ "$have" = "$(cat "$pkg/VERSION")" ]; then remember; window manage
+	else window update; fi && return
+	local help="The window could not be opened. In Konsole, run this file with --install after its name."
+	echo "$help"
+	[ -t 1 ] || kdialog --title Deckboard --sorry "$help" 2>/dev/null
+	return 1
 }
 login() {
 	local app was
@@ -109,26 +86,29 @@ login() {
 			[ -x "$app" ] && "$app" --update-quietly
 			return 0
 		fi
-		if [ "$(ask "The Deckboard AppImage is gone. Remove the keyboard and its settings too?" "Keep it" Remove)" = 2 ]; then
-			"$base/current/setup.sh" uninstall >/dev/null 2>&1
+		local r=0
+		kdialog --title Deckboard --icon "$pkg/deckboard.svg" --yesno "The Deckboard AppImage is gone. Remove the keyboard and its settings too?" \
+			--yes-label "Keep it" --no-label Remove 2>/dev/null || r=$?
+		if [ $r = 1 ]; then # not when the question is just closed
+			remove >/dev/null
 		else
 			rm -f -- "$note" "$auto" # do not ask again
 		fi
 	fi
 }
 case ${1:-} in
---install) install_window ;;
---install-only) install ;; # these two are for our window
+--install) window now || install ;; # without a desktop it just installs
+--install-only) install ;; # these are for the window
 --restart) "$base/current/setup.sh" restart ;;
+--look) look_for_update ;;
+--fetch) fetch ;;
+--remove) remove ;;
 --update-quietly) # the AppImage was replaced; never go back to an older version unasked
 	mine=$(cat "$pkg/VERSION")
 	if newer "$mine" "$(installed)"; then install >/dev/null && notice "Deckboard is updated to version $mine."; else remember; fi ;;
 login) login ;;
 --version) cat "$pkg/VERSION" ;;
 --setup) shift; exec "$pkg/setup.sh" "$@" ;; # without a window, for example: --setup check
-'')
-	if command -v kdialog >/dev/null; then window
-	elif [ -t 1 ]; then install
-	else exit 1; fi ;;
+'') open_window ;;
 *) echo "usage: $file [--install|--version|--setup COMMAND]"; exit 2 ;;
 esac

@@ -570,8 +570,8 @@ def test_settings():
 
 def test_window():
     """The window of the AppImage. Its work is done by a pretend script."""
-    A = dict(NEXT=1, BACK=2, CLOSE=3, INSTALL=4, GO_ON=5, SAVE=6, KEEP=7, KDE=8, UPDATE=9, REMOVE=10, SETTINGS=11, INTRO=12, MANAGE=13)
-    PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage"]; C = lambda s, n: 100 + s * 16 + n
+    A = dict(NEXT=1, BACK=2, CLOSE=3, INSTALL=4, SAVE=5, KEEP=6, KDE=7, LOOK=8, TO_REMOVE=9, SETTINGS=10, INTRO=11, HOME=12, UPDATE=13, REMOVE=14)
+    PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage", "update", "remove", "gone"]; C = lambda s, n: 100 + s * 16 + n
     d = Desk(); conf = P("cfg/deckboard/config"); os.makedirs(P("bin"), exist_ok=True)
     def script(name, text): open(P(name), "w").write("#!/bin/bash\n" + text); os.chmod(P(name), 0o755)
     script("bin/systemsettings", f'echo "$@" >"{P("kdepage")}"\n')
@@ -589,7 +589,7 @@ def test_window():
         if os.path.exists(P("window")): os.unlink(P("window"))
         w = subprocess.Popen([BIN, "window", *a], env=e)
         for _ in range(60):
-            if os.path.exists(P("window")) and open(P("window")).read().count("\n") > 1: break
+            if os.path.exists(P("window")) and open(P("window")).read().count("\n") > ("now" not in a): break
             time.sleep(.05)
         time.sleep(.2); return w
     install = f'echo "$1" >>"{P("did")}"; sleep .4; cp "{ROOT}/packaging/config.example" "{conf}"\n'; did = lambda: open(P("did")).read().split()
@@ -598,7 +598,7 @@ def test_window():
     check("window: then the ways to use it", go("NEXT"), "ways"); d.shot("window-ways"); check("window: and back", (go("BACK"), go("NEXT")), ("intro", "ways"))
     check("window: nothing is installed before", os.path.exists(P("did")), False)
     check("window: installs", go("INSTALL", .1), "busy"); time.sleep(.7); d.shot("window-trouble"); check("window: shows what is missing", (page(), did()), ("trouble", ["--install-only"]))
-    check("window: then the settings", go("GO_ON"), "settings"); d.shot("window-settings"); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
+    check("window: then the settings", go("SETTINGS"), "settings"); d.shot("window-settings"); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
     spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
     was = look(285, 75 + 320); go(C(0, 1)); go(C(1, 6)); check("window: and so does a color", look(285, 75 + 320) != was, True); go(C(3, 3)); d.shot("window-chosen")
     check("window: nothing is saved yet", open(conf).read(), orig)
@@ -606,10 +606,22 @@ def test_window():
     new = open(conf).read(); check("window: only the choices changed in the file", [l for l in new.splitlines() if l not in orig.splitlines()], ["size = standard", "haptics = 3", "tint_left = purple", "tint_right = teal"])
     go_end = lambda a: (click(a), w.wait(3))[1]
     check("window: opens KDE's page", (go_end("KDE"), time.sleep(.2), open(P("kdepage")).read().strip()), (0, None, "kcm_virtualkeyboard"))
-    w = start("manage"); d.shot("window-manage"); check("window: when installed", page(), "manage"); check("window: the introduction again", (go("INTRO"), go("NEXT"), go("MANAGE")), ("intro", "ways", "manage"))
+    w = start("manage", "0.13.0"); d.shot("window-manage"); check("window: when installed", page(), "manage"); check("window: the introduction again", (go("INTRO"), go("NEXT"), go("HOME")), ("intro", "ways", "manage"))
     go("SETTINGS"); go(C(5, 0)); go(C(0, 3)); check("window: Keep changes nothing", (go("KEEP"), open(conf).read() == new, len(did())), ("manage", True, 2))
     go("SETTINGS"); d.shot("window-kept"); go(C(2, 0)); check("window: saving from there", (go("SAVE", .5), "stick_rest = 0\n" in open(conf).read(), len(did())), ("manage", True, 3))
-    check("window: Remove is left to the script", go_end("REMOVE"), 11); w = start("manage"); check("window: and so are updates", go_end("UPDATE"), 10)
+    # updates: nothing new, no internet, a new one
+    script("script", "true\n"); check("window: no update", go("LOOK", .5), "manage"); d.shot("window-newest")
+    script("script", "echo no internet; exit 1\n"); check("window: looking fails, and back", (go("LOOK", .5), go("HOME")), ("trouble", "manage"))
+    script("script", f'echo "$1" >>"{P("did")}"; [ "$1" != --look ] || echo 99.1.0\n'); check("window: an update is offered", go("LOOK", .5), "update"); d.shot("window-available")
+    check("window: Not now", (go("HOME"), did()[-1]), ("manage", "--look")); go("LOOK", .5); click("UPDATE"); check("window: fetched, so the new file takes over", (w.wait(3), did()[-1]), (12, "--fetch"))
+    # opened with another version installed
+    script("script", f'echo "$1" >>"{P("did")}"; echo "Installed"\n'); w = start("update", "0.12.0"); d.shot("window-update"); check("window: another version is installed", page(), "update")
+    check("window: Remove asks first, Cancel goes back", (go("TO_REMOVE"), go("HOME"), did()[-1]), ("remove", "update", "--fetch"))
+    check("window: updates, then offers introduction and settings", (go("UPDATE", .5), did()[-1], go("INTRO"), go("NEXT"), go("HOME"), go("SETTINGS"), go("KEEP")), ("manage", "--install-only", "intro", "ways", "manage", "settings", "manage")); d.shot("window-updated"); go_end("CLOSE")
+    w = start("update", "0.12.0"); check("window: Not now just closes", go_end("CLOSE"), 0); w = start("update", "99.0.0"); d.shot("window-older"); go_end("CLOSE")
+    script("script", f'echo "$1" >>"{P("did")}"; sleep 1; echo "PROBLEM: something"; echo "Last step: pick it"\n'); w = start("now", "0.12.0"); check("window: installs at once after a download", (page(), did()[-1]), ("busy", "--install-only"))
+    d.msg('[title="Deckboard"]', "kill"); time.sleep(1.2); check("window: closing waits for the work", (w.poll(), page()), (None, "trouble")); check("window: says that it is not picked yet", go("HOME"), "manage"); d.shot("window-unpicked")
+    check("window: Remove", (go("TO_REMOVE"), go("REMOVE", 1.4), did()[-1]), ("remove", "gone", "--remove")); d.shot("window-gone"); check("window: ends", go_end("CLOSE"), 0)
     script("script", "echo disk full; exit 1\n"); w = start(); go("NEXT"); check("window: failing to install", go("INSTALL", .5), "trouble"); d.shot("window-failed"); check("window: ends there", go_end("CLOSE"), 0)
     w = start(); w.terminate(); w.wait(); check("window: without a desktop it says so", subprocess.run([BIN, "window"], env=e | {"WAYLAND_DISPLAY": "none"}).returncode, 3)
     check("window: the keyboard did not notice", (d.keys(), d.visible()), ("", False)); ptr.stdin.close(); ptr.wait(3); d.close()
