@@ -960,3 +960,36 @@ DECISIONS
 STILL OPEN
 - The real Overview can't run on the test machine. The test moves the focus for real, and a
   stand-in says that the Overview is open (tests/kde.py --overview).
+
+
+2027-01-01  Idea: color themes (discussed, not built)
+-----------------------------------------------------
+- From the user, after seeing the theme cards in CachyOS's package installer: pick a theme
+  from cards in the AppImage window, and make one custom theme there with a color picker.
+- Plan: first the themes and cards, then the custom editor. Steam's look stays the default.
+  On the keyboard itself only a "Theme" row. Dark themes only at first.
+- A theme is six colors. All were drawn once with the real keyboard code, to choose from:
+
+  name                  panel  letter special text   accent hints
+  Steam                 23262e 0e141b 000000 ffffff 1a9fff b8bcbf
+  System                31363b 232629 1b1e20 fcfcfc 3daee9 a1a9b1
+  Abyss                 10202e 0a1420 050b13 e6f4f7 1fd1c1 8fb0bd
+  Mint                  2a2c2b 191b1a 0e0f0f f2f5f3 2ee6a0 a9b0ac
+  Ember                 2e2422 1c1513 100b0a fbeee6 ff8a4c bfa79b
+  Nord                  3b4252 2e3440 242933 eceff4 88c0d0 d8dee9
+  Dracula               44475a 282a36 1d1e27 f8f8f2 bd93f9 b9bdd3
+  Tokyo Night           292e42 1a1b26 12131b c0caf5 7aa2f7 959cbd
+  Catppuccin Mocha      313244 1e1e2e 11111b cdd6f4 cba6f7 a6adc8
+  Catppuccin Macchiato  363a4f 24273a 181926 cad3f5 c6a0f6 a5adcb
+  Catppuccin Frappé     414559 303446 232634 c6d0f5 ca9ee6 a5adce
+  Solarized             0b4350 002b36 001f27 eee8d5 268bd2 93a1a1
+  Gruvbox               3c3836 282828 1d2021 ebdbb2 fabd2f a89984
+  Rosé Pine             26233a 191724 100e18 e0def4 ebbcba 908caa
+  Everforest            3d484d 2d353b 232a2e d3c6aa a7c080 9da9a0
+
+- "System" would follow KDE's colors; the values here are Breeze Dark. Abyss, Mint and Ember
+  are our own. The others adapt community palettes; some darker shades are ours.
+- Licenses: all MIT, except Nord (Apache 2.0). Name the authors and add the license texts.
+- On a light accent white text is hard to read, so text there has to turn dark.
+- The small grey hints get weaker: contrast 4.5 in Steam's look, 2.7 in Everforest and 2.9
+  in Catppuccin Frappe. They need to be a bit stronger in the lighter themes.
