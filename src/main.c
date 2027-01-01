@@ -1514,7 +1514,7 @@ static void combine(void)
 		stick_update(&sticks[0], pads.sx, pads.sy);
 		stick_update(&sticks[1], pads.rx, pads.ry);
 		static uint64_t before;
-		uint64_t pressed = pads.buttons & ~before & ~(B(BI_L2) | B(BI_R2));
+		uint64_t pressed = pads.buttons & ~before & ~(B(BI_L2) | B(BI_R2) | B(BI_L1) | B(BI_R1)); /* the bumpers do nothing here */
 		bool dpad = pads.buttons & (B(BI_UP) | B(BI_DOWN) | B(BI_LEFT) | B(BI_RIGHT));
 		before = pads.buttons;
 		if (visible && (pressed || dpad)) {
@@ -1712,14 +1712,14 @@ static void icon_hide(cairo_t *c, double cx, double cy)
 }
 
 /* What is printed on the buttons of the controller in use. */
-enum { N_L2, N_R2, N_L3, N_X, N_Y, N_B };
+enum { N_L2, N_R2, N_L3, N_X, N_Y, N_B, N_L1, N_R1 };
 static const char *button(int n)
 {
-	static const char *names[][6] = {
-		[KIND_DECK] = {"L2", "R2", "L3", "X", "Y", "B"},
-		[KIND_XBOX] = {"LT", "RT", "LS", "X", "Y", "B"},
-		[KIND_SONY] = {"L2", "R2", "L3", "□", "△", "○"},
-		[KIND_NINTENDO] = {"ZL", "ZR", "LS", "Y", "X", "A"},
+	static const char *names[][8] = {
+		[KIND_DECK] = {"L2", "R2", "L3", "X", "Y", "B", "L1", "R1"},
+		[KIND_XBOX] = {"LT", "RT", "LS", "X", "Y", "B", "LB", "RB"},
+		[KIND_SONY] = {"L2", "R2", "L3", "□", "△", "○", "L1", "R1"},
+		[KIND_NINTENDO] = {"ZL", "ZR", "LS", "Y", "X", "A", "L", "R"},
 	};
 	return names[pad_kind][n];
 }

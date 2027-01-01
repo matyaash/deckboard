@@ -1177,3 +1177,14 @@ DECISIONS
   the window is in front, and shared, so that Xbox + X still works.
 - Saving tells the running keyboard to read its settings again (SIGHUP) in all cases now,
   not only for packages. A restart is no longer needed for that.
+
+
+2027-01-01  v0.18.1  Bumpers switch between the tabs
+----------------------------------------------------
+- User: settings window with the Xbox controller works fine; bumpers usually switch tabs.
+- LB / L1 goes to Theme, RB / R1 to Settings, with the button names shown beside the tabs.
+  They only do this in the window. On the keyboard itself the bumpers stay unused.
+- On the Deck, L1 and R1 do not arrive as keys as the D-pad does. So the window reads the
+  Deck's controls itself, only while it is in front and Steam is not running. It only
+  listens and changes nothing there.
+- STILL OPEN: not tried on a real Deck. While Steam runs, bumpers do not reach the window.

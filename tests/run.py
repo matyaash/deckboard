@@ -441,7 +441,7 @@ def test_accents():
     d = Desk("us", variant="dvorak"); d.chord(); d.left(); d.right(*R(1130, ROW[4])); d.tap("RCLICK")
     check("Paste finds V on Dvorak", d.keys(), "+Ctrl . -Ctrl"); d.close()
 
-PAD = dict(SOUTH=0x130, EAST=0x131, NORTH=0x133, WEST=0x134, SELECT=0x13a, START=0x13b, GUIDE=0x13c, LS=0x13d, RS=0x13e, LB=0x136)
+PAD = dict(SOUTH=0x130, EAST=0x131, NORTH=0x133, WEST=0x134, SELECT=0x13a, START=0x13b, GUIDE=0x13c, LS=0x13d, RS=0x13e, LB=0x136, RB=0x137)
 def test_gamepad():
     d = Desk(pad=1)
     d.pad("SOUTH", "NORTH", "EAST"); check("xbox: nothing happens while hidden", (d.keys(), d.visible()), ("", False))
@@ -616,7 +616,15 @@ def test_window_pad():
     before = d.pixel(160 + 24 + 100, 75 + 62 + 250); pad("A"); ev((3, 17, -1)); time.sleep(1.4); ev((3, 17, 0)); d.shot("pad-color"); check("pad: A, then the D-pad changes the color", (state(), d.pixel(160 + 24 + 100, 75 + 62 + 250) != before), ((12, 88), True))
     pad("A"); pad("r"); check("pad: A ends that", state(), (12, 89)); pad("A"); pad("d", 3); pad("B"); check("pad: B too, on the bar", state(), (12, 89)); check("pad: B then goes back to the themes", pad("B")[0], 11)
     check("pad: B does not lose the changes", (pad("B"), pad("B"), "custom" in open(conf).read()), ((11, 5), (11, 5), False)); pad("l"); check("pad: Keep is next to it", state(), (11, 6)); pad("A"); check("pad: and forgets them", (w.wait(3), "custom" in open(conf).read()), (0, False))
-    w = start("window", "manage", "0.17.1"); pad("d"); check("pad: the main page, B from a question", (pad("dr")[1], pad("A")[0], pad("B")[0]), (9, 8, 6)); pad("B"); check("pad: B closes", w.wait(3), 0)
+    bump = lambda n: (ev((1, PAD[n], 1)), ev((1, PAD[n], 0)), state())[2]
+    w = start("settings", "now"); d.shot("pad-tabs"); check("bumpers: RB and LB change the page, without a highlight", (bump("RB"), bump("RB"), bump("LB"), bump("LB")), ((4, 0), (4, 0), (11, 0), (11, 0)))
+    pad("r"); check("bumpers: the highlight finds its place", (bump("RB"), bump("LB")), ((4, 180), (11, 53))); pad("B"); w.wait(3)
+    os.mkfifo(P("whid")); h = os.open(P("whid"), os.O_RDWR)
+    def deck(*b): os.write(h, (bytes([1, 0, 9, 60]) + struct.pack("<IQ", 0, sum(1 << BITS[x] for x in b))).ljust(64, b"\0")); time.sleep(.08); return state()
+    pad_path = e.pop("THUMBDECK_TEST_PAD"); e["THUMBDECK_TEST_PAD"] = P("nopad"); e["THUMBDECK_TEST_WINDOW_HID"] = P("whid")
+    w = start("settings", "now"); d.shot("deck-tabs"); deck("R1"); check("bumpers: the Deck's, held since before does not count", state()[0], 11); deck(); check("bumpers: the Deck's R1 and L1", (deck("R1")[0], deck()[0], deck("L1")[0]), (4, 4, 11)); deck()
+    w.terminate(); w.wait(); os.close(h); e["THUMBDECK_TEST_PAD"] = pad_path; e.pop("THUMBDECK_TEST_WINDOW_HID")
+    w = start("window", "manage", "0.17.1"); check("bumpers: nothing on other pages", bump("RB")[0], 6); pad("d"); check("pad: the main page, B from a question", (pad("dr")[1], pad("A")[0], pad("B")[0]), (9, 8, 6)); pad("B"); check("pad: B closes", w.wait(3), 0)
     # not while another window is in front
     w = start("settings", "now"); pad("r"); was = state(); o = subprocess.Popen([BIN, "window"], env=e | dict(THUMBDECK_TEST_WINDOW=P("other"), THUMBDECK_TEST_PAD=P("nopad"))); time.sleep(.8); pad("rr"); check("pad: nothing while another window is in front", state(), was)
     o.terminate(); o.wait(); w.terminate(); w.wait(); os.close(f); check("pad: the keyboard did not notice", (d.keys(), d.visible()), ("", False)); d.close()

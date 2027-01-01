@@ -173,12 +173,19 @@ static bool older(const char *a, const char *b) /* version numbers */
 	return false;
 }
 
-/* The two pages of choices. */
+/* The two pages of choices. The bumpers switch between them. */
+static int win_deck = -1;	/* the Deck's own controls, while the window is in front */
 static void tabs(cairo_t *c)
 {
 	static const struct { const char *s; enum page page; int act; } tab[] = {{"Theme", THEMES, TAB_THEMES}, {"Settings", SETTINGS, TAB_SETTINGS}};
+	double right = WIN_W - EDGE;
+	if (pads_count() || win_deck >= 0) {
+		badge(c, button(N_R1), right - 23, 33, COL_GLYPH, COL_PANEL);
+		right -= 31;
+		badge(c, button(N_L1), right - 240 - 31, 33, COL_GLYPH, COL_PANEL);
+	}
 	for (int i = 0; i < 2; i++) {
-		double x = WIN_W - EDGE - 240 + i * 120;
+		double x = right - 240 + i * 120;
 		bool on = page == tab[i].page, hot = widget(x, 14, 120, 38, tab[i].act);
 		color(c, COL_TEXT, on ? 1 : hot ? .9 : .6);
 		text(c, tab[i].s, 16, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, 120, .5, 32);
@@ -823,7 +830,46 @@ static void win_back(void)
 	case READY: case MANAGE: case GONE: act(CLOSE_IT); break;
 	}
 }
-static uint64_t pads_before;
+static void win_bumpers(uint64_t pressed)
+{
+	enum page to = pressed & B(BI_L1) ? THEMES : pressed & B(BI_R1) ? SETTINGS : page;
+	if (to == page || (page != THEMES && page != SETTINGS))
+		return;
+	page = to;
+	dirty = true;
+}
+static uint64_t pads_before, deck_before;
+/* The Deck sends its D-pad, A and B as keys, but not L1 and R1. */
+static void win_deck_read(void)
+{
+	struct deck_state st;
+	int r;
+	while ((r = deck_read(win_deck, &st)) > 0) {
+		win_bumpers(st.buttons & ~deck_before);
+		deck_before = st.buttons;
+	}
+	if (r < 0) {
+		close(win_deck);
+		win_deck = -1;
+		dirty = true;
+	}
+}
+static void win_deck_update(bool want)
+{
+	const char *test = getenv("THUMBDECK_TEST_WINDOW_HID");
+	if (want == (win_deck >= 0))
+		return;
+	dirty = true;
+	deck_before = ~0ull; /* what is held already does not count */
+	if (!want) {
+		close(win_deck);
+		win_deck = -1;
+	} else if (test) {
+		win_deck = open(test, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	} else if (!getenv("THUMBDECK_TEST_HID")) { /* that one is the keyboard's alone */
+		win_deck = deck_open();
+	}
+}
 static void win_pads(void)
 {
 	uint64_t pressed = pads.buttons & ~pads_before;
@@ -838,6 +884,7 @@ static void win_pads(void)
 	if (!dir && fmax(fabs(pads.sx), fabs(pads.sy)) > .5)
 		dir = fabs(pads.sx) > fabs(pads.sy) ? (pads.sx > 0 ? BI_RIGHT : BI_LEFT) : (pads.sy > 0 ? BI_UP : BI_DOWN);
 	win_dir(dir);
+	win_bumpers(pressed);
 	if (pressed & B(BI_A))
 		win_choose();
 	else if (pressed & B(BI_B))
@@ -850,6 +897,8 @@ static void win_gamepads(bool anew)
 	static bool steam;
 	if (anew)
 		steam = win_active && find_steam();
+	if (anew)
+		win_deck_update(win_active && !steam);
 	if (pads_update(win_active && !steam ? PADS_SHARED : PADS_OFF)) {
 		pads_before = pads.buttons; /* held since before */
 		step_dir = 0;
@@ -1141,10 +1190,13 @@ static int window_main(const char *mode, const char *version)
 		}
 		win_draw();
 		wl_display_flush(display);
-		struct pollfd p[2 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {report_fd, POLLIN, 0}};
+		struct pollfd p[3 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {report_fd, POLLIN, 0}};
 		pads_poll(p + 2);
-		if (poll(p, 2 + PAD_FDS, step_dir ? until(step_due, -1, now) : -1) < 0 && errno != EINTR)
+		p[2 + PAD_FDS] = (struct pollfd){win_deck, POLLIN, 0};
+		if (poll(p, 3 + PAD_FDS, step_dir ? until(step_due, -1, now) : -1) < 0 && errno != EINTR)
 			break;
+		if (win_deck >= 0 && p[2 + PAD_FDS].revents)
+			win_deck_read();
 		for (int i = 0; i < PAD_FDS; i++)
 			if (p[2 + i].revents) {
 				pads_read(win_pads);

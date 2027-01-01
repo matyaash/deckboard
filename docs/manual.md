@@ -150,6 +150,7 @@ Nothing counts until you press Save. With touch or a mouse, just tap. With a gam
 |---|---|
 | D-pad, left stick | the first press shows the highlight, then it moves |
 | A | choose |
+| L1 / R1 (LB / RB) | between Theme and Settings |
 | B | back. If you changed something, it goes to Save first, so nothing is lost |
 
 On a keyboard these are the arrow keys, Enter and Esc.

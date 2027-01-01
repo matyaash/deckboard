@@ -48,6 +48,8 @@ static void feed_key(struct pad *p, int code, bool on)
 	case BTN_EAST: set(p, BI_B, on); break;
 	case BTN_NORTH: set(p, xbox ? BI_X : BI_Y, on); break;
 	case BTN_WEST: set(p, xbox ? BI_Y : BI_X, on); break;
+	case BTN_TL: set(p, BI_L1, on); break;
+	case BTN_TR: set(p, BI_R1, on); break;
 	case BTN_TL2: set(p, BI_L2, on); break;
 	case BTN_TR2: set(p, BI_R2, on); break;
 	case BTN_MODE: set(p, BI_STEAM, on); break;
