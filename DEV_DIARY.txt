@@ -822,3 +822,28 @@ STILL OPEN
 - New clue: scrolling over a text box pasted the copied text, 9 times. Likely cause, not
   confirmed: Steam's desktop layout has a middle click on pressing the left trackpad, and on
   Linux a middle click pastes. Nothing to change in Deckboard.
+
+
+2027-01-01  v0.12.0  An AppImage that installs, updates and removes the keyboard
+--------------------------------------------------------------------------------
+- From the user: let's try the AppImage planned on 2026-12-30. The keyboard itself is
+  the same as in 0.11.3.
+
+DECISIONS
+- One file of 1 MB. Opening it shows a small window; the keyboard is unpacked into the home
+  folder by the same setup.sh as before, since KDE starts it from a fixed place.
+- The window is KDE's own kdialog and a shell script: no window code or toolkit to carry. It
+  uses the system's libraries, as the keyboard always did.
+- It looks for updates only when asked. A download is checked against its checksum and put
+  in place of the old file only when complete.
+- It carries the address Gear Lever needs to update it.
+- A check at login compares the AppImage with what it was: replaced by a newer one, the
+  keyboard is updated. An older one never goes in unasked. Moved (Gear Lever does that), it
+  is looked for. Deleted, the user is ASKED whether the keyboard should go. The plan was to
+  remove it at once, but losing the only keyboard by accident would be bad on a Deck.
+- GitHub builds and publishes each version when VERSION changes on main
+  (.github/workflows/release.yml). An existing release is never changed. So from now on
+  every version has a download page, as far back as 0.12.0.
+
+STILL OPEN
+- Not tried on a real Deck: opening it from the file manager, and Gear Lever.

@@ -13,6 +13,17 @@ installed, its font is loaded from your own Steam folder.
 
 Needs SteamOS 3.8 or newer, or another recent Linux with KDE Plasma 6 on Wayland. No root and no changes to the system partition.
 
+Download **[Deckboard-x86_64.AppImage](https://github.com/matyaash/deckboard/releases/latest/download/Deckboard-x86_64.AppImage)**
+and open it. If KDE does not want to run it: right click > Properties > Permissions > allow executing. It unpacks the
+keyboard into your home folder; open it again to update or remove it.
+
+Keep the AppImage. When it is replaced by a newer one, by its own "Check for updates" or by
+[Gear Lever](https://github.com/mijorus/gearlever), the keyboard follows at the next login or when you open it. If
+you delete it, you are asked at the next login whether the keyboard should go too.
+
+Or without AppImage: unpack `deckboard-VERSION.tar.gz` from the
+[releases](https://github.com/matyaash/deckboard/releases) and run
+
     ./setup.sh
 
 Pick Deckboard under **System Settings > Keyboard > Virtual Keyboard**, close Steam and press **STEAM + X**. You can also start "Deckboard" from the app menu or pin it to the taskbar.
@@ -151,8 +162,8 @@ Chinese, Japanese and Korean word input needs a separate program such as Fcitx.
 
 ## Going back, turning it off, removing it
 
-Only one version is installed: installing removes the one before, your settings stay. To go back, run
-`setup.sh` of an older download.
+Only one version is installed: installing removes the one before, your settings stay. To go back, open the
+AppImage of an older [release](https://github.com/matyaash/deckboard/releases), or run `setup.sh` of an older download.
 
     ~/.local/share/deckboard/current/setup.sh disable
     ~/.local/share/deckboard/current/setup.sh check
@@ -199,6 +210,8 @@ on the [settings page](#settings).
     make build/test-fakeinput && dbus-run-session -- python3 tests/kde.py dist/deckboard-VERSION
 
     tests/pad_kernel.sh VMLINUZ JOYDEV_KO
+
+`packaging/make-appimage.sh` packs the AppImage. Pushing a new `VERSION` to `main` makes GitHub build and publish both.
 
 The last line tests gamepads on a real kernel in a small virtual machine (qemu).
 

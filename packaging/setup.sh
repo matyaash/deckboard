@@ -65,6 +65,7 @@ uninstall() {
 	fi
 	stop
 	rm -f -- "$menu" "$listing" "$conf"
+	rm -f -- "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/deckboard-appimage.desktop" # see appimage.sh
 	rmdir -- "$(dirname "$conf")" 2>/dev/null || true
 	rm -rf -- "$base"
 	refresh

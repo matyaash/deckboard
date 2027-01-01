@@ -1,0 +1,37 @@
+# Builds and publishes a version as soon as VERSION names a new one. Existing releases are never touched.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [VERSION, .github/workflows/release.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: new
+        run: |
+          v=$(cat VERSION); echo "v=$v" >>"$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is published already"; else echo "yes=1" >>"$GITHUB_OUTPUT"; fi
+      - if: steps.new.outputs.yes
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends gcc make pkg-config zsync libwayland-dev wayland-protocols libwayland-bin \
+            libcairo2-dev libpango1.0-dev libfontconfig-dev libxkbcommon-dev libsystemd-dev
+          make
+          python3 tests/setup.py
+          packaging/make-dist.sh
+          packaging/make-appimage.sh
+          python3 tests/appimage.py "dist/appimage-${{ steps.new.outputs.v }}/Deckboard-x86_64.AppImage"
+      - if: steps.new.outputs.yes
+        run: |
+          v=${{ steps.new.outputs.v }}
+          # the diary's entry for this version
+          awk -v v="v$v" '/^20[0-9-]+  /{on = index($0, v " ") > 0} on' DEV_DIARY.txt >notes.txt
+          gh release create "v$v" --target "$GITHUB_SHA" --title "Deckboard $v" --notes-file notes.txt \
+            dist/appimage-"$v"/Deckboard-x86_64.AppImage* "dist/deckboard-$v.tar.gz"
