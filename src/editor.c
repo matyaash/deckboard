@@ -200,7 +200,7 @@ static void editor_act(int a)
 		if (!k)
 			return;
 		bool cap = preview_x >= k->x + 2 && preview_x < k->x + k->width - 1 && preview_y >= k->y + 1 && preview_y < k->y + 1 + CAP_H;
-		part_choose(!cap ? LINES : k->type == CAPS ? HIGHLIGHT : k->type == CHAR || k->type == SPACE ? LETTER_KEYS : OTHER_KEYS);
+		part_choose(!cap ? LINES : k->type == SHIFT_L || k->type == SHIFT_R ? HIGHLIGHT : k->type == CHAR || k->type == SPACE ? LETTER_KEYS : OTHER_KEYS);
 		return;
 	}
 	case DONE_IT:

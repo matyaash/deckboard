@@ -140,10 +140,10 @@ static void preview(cairo_t *c, double y, double h)
 			if (keys[n].type == CHAR && keys[n].code == at[i])
 				slots[S_LEFT + i] = (struct slot){.active = true, .hover = &keys[n],
 					.x = keys[n].x + keys[n].width / 2, .y = keys[n].y + CAP_H / 2.};
-	int was = caps;
-	caps = page == THEMES || page == EDITOR ? 2 : 0; /* for a look at the accent */
+	int was = shift;
+	shift = page == THEMES || page == EDITOR ? 2 : 0; /* for a look at the accent, on both sides */
 	draw(c);
-	caps = was;
+	shift = was;
 	cairo_restore(c);
 }
 
@@ -199,7 +199,7 @@ static void tabs(cairo_t *c)
 /* A tiny keyboard in the colors of a theme. */
 static void tiny(cairo_t *c, struct colors t, double x, double y, double w, double h)
 {
-	static const char *const rows[ROWS] = {"kkkkkkkkkkss", "skkkkkkkkkkk", "aakkhkkkkkss", "sskkkkkkkkss", "sskkkkkkssss"};
+	static const char *const rows[ROWS] = {"kkkkkkkkkkss", "skkkkkkkkkkk", "sskkhkkkkkss", "aakkkkkkkkaa", "sskkkkkkssss"};
 	double kw = (w - 5) / 12, kh = (h - 5) / ROWS;
 	color(c, t.panel, 1);
 	rounded(c, x, y, w, h, 3);

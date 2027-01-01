@@ -1211,3 +1211,10 @@ DECISIONS
   everything.
 - Opened because of Steam, the button says "Save and open" once it is allowed.
 - With the standard size the message covers the upper rows of the preview. Left like that.
+
+
+2027-01-01  v0.18.4  Shift instead of Caps in the theme previews
+----------------------------------------------------------------
+- User: the previews are better with Shift pressed, as its color then shows on both sides.
+  Always Shift, also for one theme, so there is one rule. The small cards match.
+- In the editor a click on Shift in the preview now chooses the highlight; it was Caps.
