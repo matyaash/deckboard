@@ -869,28 +869,51 @@ static void grips(uint64_t down)
 static struct stick {
 	bool on, touch;		/* in use; and it is what moves the cursor */
 	bool muted;		/* the D-pad took over, until the stick is moved again */
-	double x, y, r;
+	bool rest;		/* about in the middle */
+	double x, y;
 	double mx, my;		/* where it was when muted */
-	int64_t far, until, moved;
+	int64_t until, moved;
 } sticks[2];
 static int64_t sticks_due;
 
-/* A stick is less precise than a trackpad. Nothing is beyond the outermost key of a row, so
- * that gets only the last bit of the way, and the smaller keys share all the rest. */
+/* A stick is less precise than a trackpad, so each key belongs to one stick only, except the
+ * space bar. Nothing is beyond the keys at both ends of a row: there the stick is at its end
+ * anyway, so they get little of its way and the others share the rest. */
 static double stick_x(int id, double x, double py)
 {
-	const double end = .9;
 	bool left = id == S_LEFT;
-	double inner = panel_w * (left ? .51 : .46), edge = left ? panel_w : 0;
+	struct key *row[NKEYS];
+	double from[NKEYS], width[NKEYS], share = 0, at = -1;
+	int n = 0;
 	for (int i = 0; i < NKEYS; i++) {
 		struct key *k = &keys[i];
-		if (shown(k) && py >= k->y - 1 && py < k->y + ROW_H)
-			edge = left ? fmin(edge, k->x + k->width) : fmax(edge, k->x);
+		if (!shown(k) || py < k->y - 1 || py >= k->y + ROW_H)
+			continue;
+		if (k->type != SPACE && (k->x + k->width / 2 < panel_w * .485) != left)
+			continue;
+		row[n] = k;
+		from[n] = k->x;
+		width[n] = k->width;
+		if (k->type == SPACE) { /* half for each */
+			from[n] = left ? k->x : panel_w / 2;
+			width[n] = fabs((left ? k->x : k->x + k->width) - panel_w / 2);
+		}
+		n++;
 	}
-	double out = left ? -x : x, border = left ? 0 : panel_w; /* out: 1 is the outer end */
-	if (out > end)
-		return edge + (border - edge) * (out - end) / (1 - end);
-	return inner + (edge - inner) * (out + 1) / (end + 1);
+	if (n < 3)
+		return panel_w * (left ? 1 + x : 3 + x) / 4;
+	int outer = left ? 0 : n - 1, inner = left ? n - 1 : 0;
+	double rest = 2 - .1 - (row[inner]->type == SPACE ? 0 : .25);
+	for (int i = 0; i < n; i++)
+		if (i != outer && (i != inner || row[i]->type == SPACE))
+			share += width[i];
+	for (int i = 0; i < n; i++) {
+		double way = i == outer ? .1 : i == inner && row[i]->type != SPACE ? .25 : rest * width[i] / share;
+		if (x < at + way || i == n - 1)
+			return from[i] + width[i] * fmax(0, fmin((x - at) / way, .99));
+		at += way;
+	}
+	return 0;
 }
 
 static void pad_update(int id, bool touch, double x, double y)
@@ -926,6 +949,8 @@ static void click(struct slot *s, int pad, int trigger, uint64_t pressed, uint64
 		slot_up(s);
 	if (pressed & B(trigger)) {
 		*trigger_is_click = s->active && cfg.trigger_click;
+		if (*trigger_is_click && sticks[slot_id(s) - S_LEFT].touch && s->hover)
+			focus = s->hover; /* the D-pad and A go on from here */
 		if (*trigger_is_click)
 			slot_down(s, s->hover);
 	}
@@ -1271,46 +1296,47 @@ static void try_release(void)
 }
 
 /* The sticks of a gamepad are used like the Deck's trackpads: where the stick points is
- * where the cursor is. Unlike a thumb on a trackpad a stick goes back to the middle when
- * let go. Springing back ends it at once, so that the triggers are Shift and Enter again.
- * After a light nudge the cursor stays for a moment, for the keys in the middle. */
+ * where the cursor is. Let go, a stick rests on the key in the middle, like a finger on the
+ * home row. Only the triggers type there; any other button ends it, and so do two seconds. */
+static void stick_mute(struct stick *s, double x, double y)
+{
+	*s = (struct stick){.muted = true, .mx = x, .my = y};
+}
+
 static void stick_update(struct stick *s, double x, double y)
 {
 	int64_t now = now_ms();
-	double r = hypot(x, y);
-	if (s->r > .3) /* until just now */
-		s->far = now;
-	s->r = r;
-	if (s->muted) {
-		if (visible && r >= .1 && hypot(x - s->mx, y - s->my) < .25)
+	double r = hypot(x, y), sx = 0, sy = 0;
+	if (!visible) {
+		*s = (struct stick){0};
+		return;
+	}
+	if (s->muted) { /* it may have stopped beside the middle */
+		if (r >= .1 && hypot(x - s->mx, y - s->my) < .25)
 			return;
 		s->muted = false;
 	}
-	if (!visible || r < (s->on ? .1 : .18)) {
-		if (s->on && !s->until)
-			s->until = now - s->far < 80 ? now : now + 500;
-		if (!visible || (s->on && now >= s->until))
-			*s = (struct stick){0};
-		if (!s->on)
+	if (!s->on) {
+		if (r < .18)
 			return;
-		x = y = 0;
-	} else {
-		if (!s->on)
-			s->x = x, s->y = y;
-		s->on = true;
-		s->until = 0;
-		/* the stick moves in a circle, the keys fill a rectangle */
+		*s = (struct stick){.on = true, .x = x, .y = y, .moved = now};
+	}
+	if (r >= .1) { /* the stick moves in a circle, the keys fill a rectangle */
 		double square = 1.04 * r / fmax(fabs(x), fabs(y));
-		x *= square;
-		y *= square;
+		sx = x * square;
+		sy = y * square;
 	}
 	/* like on a short string, so that a thumb's trembling does not change the key */
-	double d = hypot(x - s->x, y - s->y), slack = .03;
+	double d = hypot(sx - s->x, sy - s->y), slack = .03;
 	if (d > slack) {
 		s->moved = now;
-		s->x += (x - s->x) * (d - slack) / d;
-		s->y += (y - s->y) * (d - slack) / d;
+		s->x += (sx - s->x) * (d - slack) / d;
+		s->y += (sy - s->y) * (d - slack) / d;
 	}
+	s->rest = r < .2;
+	s->until = s->rest ? s->moved + 2000 : 0;
+	if (s->until && now >= s->until)
+		stick_mute(s, x, y);
 }
 
 static void combine(void)
@@ -1320,14 +1346,19 @@ static void combine(void)
 	if (cfg.sticks) {
 		stick_update(&sticks[0], pads.sx, pads.sy);
 		stick_update(&sticks[1], pads.rx, pads.ry);
-		/* A stick may not come to rest quite in the middle, but the D-pad is always meant.
-		 * So it takes over, from the key where the cursor is. */
-		if (visible && pads.buttons & (B(BI_UP) | B(BI_DOWN) | B(BI_LEFT) | B(BI_RIGHT))) {
-			int last = sticks[1].on && (!sticks[0].on || sticks[1].moved > sticks[0].moved);
-			if (sticks[last].on && slots[S_LEFT + last].hover)
+		static uint64_t before;
+		uint64_t pressed = pads.buttons & ~before & ~(B(BI_L2) | B(BI_R2));
+		bool dpad = pads.buttons & (B(BI_UP) | B(BI_DOWN) | B(BI_LEFT) | B(BI_RIGHT));
+		before = pads.buttons;
+		if (visible && (pressed || dpad)) {
+			int last = sticks[1].on && !sticks[1].rest &&
+				   (!sticks[0].on || sticks[0].rest || sticks[1].moved > sticks[0].moved);
+			if (dpad && sticks[last].on && !sticks[last].rest && slots[S_LEFT + last].hover)
 				focus = slots[S_LEFT + last].hover;
-			for (int i = 0; i < 2; i++)
-				sticks[i] = (struct stick){.muted = true, .mx = i ? pads.rx : pads.sx, .my = i ? pads.ry : pads.sy};
+			if (dpad || sticks[0].rest)
+				stick_mute(&sticks[0], pads.sx, pads.sy);
+			if (dpad || sticks[1].rest)
+				stick_mute(&sticks[1], pads.rx, pads.ry);
 		}
 		sticks[0].touch = sticks[1].touch = false;
 		if (sticks[0].on && !(deck.buttons & B(BI_LPAD_TOUCH))) {

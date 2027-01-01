@@ -85,11 +85,12 @@ Several can be connected at once. The keys show the names of the gamepad used la
 | Menu | Options | move between bottom and top |
 | B | circle | close |
 
-The outermost key of each row takes only the last bit of a stick's way, so the smaller keys get more room.
-The D-pad always takes over from a stick, starting at the key its cursor is on.
+Each key belongs to one stick, so there is less to aim at; both reach the space bar. The keys at the
+ends of a row take only the last bit of a stick's way, which leaves more room for the others.
 
-Let a stick go and its cursor is gone at once. For the keys in the middle, nudge it lightly: the cursor
-then stays there for a moment. With the left stick, A presses the key too. `sticks = 0` brings back the
+Let a stick go and it rests on the key in the middle, like a finger on the home row, for two seconds. Only
+the triggers type there. Any other button ends the resting and does its usual job; the D-pad and A go on from
+the key used last. With the left stick, A presses the key it points at too. `sticks = 0` brings back the
 single highlight, moved by the left stick as by the D-pad.
 
 While the keyboard is open only Deckboard gets the gamepad; the rest of the time games and KDE have it.

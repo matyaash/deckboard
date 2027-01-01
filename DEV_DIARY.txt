@@ -684,3 +684,24 @@ DECISIONS
 - The D-pad ends both sticks' cursors and goes on from the key the last one was on. A
   stick counts again once it is clearly moved or has been back in the middle. We can be
   sure about a D-pad press, not about a stick's movement.
+
+
+2027-01-01  v0.10.2  Sticks: a simple resting rule, and no shared letters
+-------------------------------------------------------------------------
+- From the user: 0.10.1 is much better. Two more ideas, both from the user.
+
+DECISIONS
+- Resting: a stick let go stays on the middle key (D and L), like a finger on the home row,
+  and is hidden after 2 seconds without movement. Any button ends it and does its usual
+  job, only the triggers type there. This replaces the rule from v0.10.0 that looked at how
+  fast a stick springs back. Price: within those 2 seconds RT types L, not Enter.
+- The D-pad and A go on from the key used last, not from the resting place.
+- Each key now belongs to one stick only, decided by where the middle of the key is, so it
+  works for every layout. On a US layout T, Y, G and B are left, U, H and N are right. Only
+  the space bar is for both. That the trackpads share more letters is fine: a stick is
+  much less precise (the user).
+- The innermost key gets little of the way too: there the stick is at its end as well.
+
+IDEA, not built
+- The same up and down: the number row and the bottom row could need only the end of the
+  way, which would give the three letter rows more room.
