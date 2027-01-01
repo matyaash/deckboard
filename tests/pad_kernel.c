@@ -184,13 +184,20 @@ int main(void)
 	usleep(200000);
 	turn(PADS_TAKEN);
 	check("switching it off lets go of its buttons", pads_count() == 1 && !pads.buttons);
-	int b = make("xbox bluetooth", 0x045e, xb, (const int[][3]){{ABS_X, 0, 65535}, {ABS_Y, 0, 65535}, {ABS_Z, 0, 65535}, {ABS_RZ, 0, 65535},
+	/* Model 1708 over Bluetooth: it claims 15 buttons in a row, but never sends C, Z, TL2 and TR2. */
+	static const int bt[] = {BTN_A, BTN_B, BTN_C, BTN_X, BTN_Y, BTN_Z, BTN_TL, BTN_TR, BTN_TL2, BTN_TR2,
+				 BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR, 0};
+	int b = make("xbox bluetooth", 0x045e, bt, (const int[][3]){{ABS_X, 0, 65535}, {ABS_Y, 0, 65535}, {ABS_Z, 0, 65535}, {ABS_RZ, 0, 65535},
 								    {ABS_BRAKE, 0, 1023}, {ABS_GAS, 0, 1023}, {0}});
 	ev(b, EV_ABS, ABS_X, 32768); ev(b, EV_ABS, ABS_Y, 32768);
 	ev(b, EV_ABS, ABS_Z, 65535); turn(PADS_TAKEN);
 	check("Xbox over Bluetooth: right stick does nothing", !pads.buttons);
 	ev(b, EV_ABS, ABS_GAS, 1023); turn(PADS_TAKEN);
 	check("Xbox over Bluetooth: RT", pads.buttons == B(BI_R2));
+	ev(b, EV_ABS, ABS_GAS, 0); ev(b, EV_ABS, ABS_BRAKE, 1023); turn(PADS_TAKEN);
+	check("Xbox over Bluetooth: LT", pads.buttons == B(BI_L2));
+	ev(b, EV_ABS, ABS_BRAKE, 0); turn(PADS_TAKEN);
+	check("and let go", !pads.buttons);
 	pads_update(PADS_OFF);
 	check("off lets go of everything", pads_count() == 0);
 	(void)other, (void)deck;

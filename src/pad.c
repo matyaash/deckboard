@@ -235,8 +235,9 @@ static void scan(void)
 		struct pad *p = &list[free_slot];
 		*p = (struct pad){.used = true, .event = n, .fd = -1,
 			.kind = vendor == 0x054c ? KIND_SONY : vendor == 0x057e ? KIND_NINTENDO : KIND_XBOX,
-			.digital_triggers = sys_has(n, "capabilities/key", BTN_TL2),
 			.gas = sys_has(n, "capabilities/abs", ABS_GAS)};
+		/* Xbox over Bluetooth claims trigger buttons too, but never sends them. */
+		p->digital_triggers = !p->gas && sys_has(n, "capabilities/key", BTN_TL2);
 		seen[free_slot] = true;
 	}
 	if (d)

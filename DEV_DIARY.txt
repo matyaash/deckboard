@@ -620,3 +620,22 @@ DECISION
 - DISCOVERY: 0.6.0 to 0.8.1 copied "with_steam = 1" into the settings on a first install.
   The installer turns that off once, but never a line the user wrote.
 - NEXT: the two sizes (needs a screenshot of Steam's keyboard in Desktop Mode).
+
+
+2027-01-01  v0.9.1  First run on CachyOS with a real Xbox controller
+--------------------------------------------------------------------
+- From the user: up-to-date CachyOS, no Steam installed, Xbox One wireless controller
+  model 1708. Xbox + X and A, B, X, Y work. LT and RT did nothing, LB, RB and the right
+  stick do nothing, and the left stick does not feel like on the Deck.
+- CAUSE of the triggers: over Bluetooth this controller claims to have trigger buttons,
+  but only ever sends the triggers as analog values. We believed the claim. Now analog
+  triggers named "gas" and "brake" always win. Our test controller had left the claim
+  out; tests/pad_kernel.c now announces itself like the real one.
+- LB and RB do nothing in Steam's keyboard either while typing; it uses them only for
+  emoji pages. The right stick does nothing there as well.
+
+STILL OPEN
+- What feels different about the left stick. Our code steps from key to key, the same on
+  the Deck and on a gamepad.
+- PROPOSED, not decided: LB as Ctrl and RB as Alt on gamepads, which have no back
+  buttons. Steam's desktop layout and KDE's own gamepad support use them like that.
