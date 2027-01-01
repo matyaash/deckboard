@@ -922,3 +922,18 @@ DECISIONS
   inputmethod.cpp, 6.7.3) skips that rule.
 - From reading the source. Not reproduced: the Overview needs a graphics card, which the
   test machine lacks. Plasma Keyboard should behave the same; only a Deck can show it.
+
+
+2027-01-01  Correction: why the keyboard opens around KDE's Overview
+--------------------------------------------------------------------
+- The entry above is wrong in part. A video from the user's Deck shows two openings: one
+  behind the Overview (its search field), and one in the browser when the Overview closes
+  and the browser's text field gets the focus back. No finger involved.
+- Cause, very likely: KDE's setting "Show Virtual Keyboard" on the Virtual Keyboard page is
+  at "With Touch, Tablet, and Mouse". KDE then opens the keyboard whenever a text field gets
+  the focus, by whatever means. To be confirmed on the Deck.
+- Tried on Plasma 6.7: open by touch, close with B, move only the mouse, let another window
+  take the focus and give it back. "With Touch and Tablet": stays closed. "With Touch,
+  Tablet, and Mouse": opens again.
+- So no change in Deckboard. KDE does not tell a keyboard why a field got the focus (click or
+  return), so it could only guess, and would then ignore a setting the user chose.
