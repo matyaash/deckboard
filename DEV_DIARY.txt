@@ -1036,3 +1036,16 @@ DECISIONS
 STILL OPEN
 - The custom theme with a color picker, in the installer window only. That is the next step.
 - Whether "System" finds the colors on a real Deck, where Valve's own global theme is used.
+
+
+2027-01-01  Idea: a theme for each hand, instead of hand colors (discussed, not built)
+--------------------------------------------------------------------------------------
+- From the user: drop the hand colors. Pick one theme for the whole keyboard, or one for
+  the left and one for the right. Two custom themes, so that both sides can be one's own.
+- Drawn as a mock-up from the real pictures: it looks good, and shows the reach of each
+  hand more clearly than the faint tint. With sticks a clear border between the hands, with
+  trackpads the themes fade into each other, as the tints do now.
+- To settle: the window and the keys in both hands' reach take the left theme. Settings
+  files that still have hand colors.
+- Found on the way: in Dracula the text on a lit key is white on light purple, which is
+  hard to read (contrast 2.4). It should be dark there.
