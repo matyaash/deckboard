@@ -799,3 +799,13 @@ STILL OPEN
 - WHAT: in src/main.c watch_mouse(), settings_seen, revived, left_off and taken_by; in
   src/deck.c deck_open_mouse() and deck_in_use(); test_dead_trackpads in tests/run.py; the
   lines about it in README.md. Then Deckboard sends nothing at all while hidden.
+
+
+2027-01-01  Open: scrolling sometimes acts as arrow keys
+--------------------------------------------------------
+- From the user's Deck, with Deckboard hidden: scrolling on the left trackpad is sometimes
+  taken as arrow keys. Not known whether Deckboard has a part in it.
+- Deckboard types arrow keys only while it is open. Possible causes: the app (Konsole turns
+  scrolling into arrow keys in full-screen terminal programs), the Deck's controller (its
+  trackpads have a mode that acts as a D-pad), or a thumb on the left stick or D-pad.
+- tools/scroll-log.py tells these apart. Waiting for a recording from the Deck.
