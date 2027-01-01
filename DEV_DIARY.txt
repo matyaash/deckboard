@@ -1379,8 +1379,8 @@ DECISIONS
   now has its own name for the game.
 
 
-2027-01-01  For 0.20.0: a desktop bottom row, and text at screen scales
------------------------------------------------------------------------
+2027-01-01  v0.20.0  A desktop bottom row, and text at screen scales
+--------------------------------------------------------------------
 The user asked for a real modifier row before 0.20.0, as an option. "Bottom row: Like Steam" stays
 the default. "Desktop" has Ctrl, Super, Alt and the globe at the left, a shorter space bar, and Fn
 and Paste swapped (press = Fn, Shift = Paste). These modifiers act when pressed, without a long
