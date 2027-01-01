@@ -40,7 +40,7 @@ Type=Application
 Name=Deckboard
 Comment=Steam Deck keyboard with trackpad controls
 Exec="$base/current/deckboard" daemon
-Icon=input-keyboard-virtual
+Icon=$base/current/deckboard.svg
 NoDisplay=true
 X-KDE-Wayland-VirtualKeyboard=true
 EOF
@@ -122,7 +122,7 @@ Name=Deckboard
 GenericName=On-screen keyboard
 Comment=Show or hide the on-screen keyboard
 Exec="$base/current/deckboard" toggle
-Icon=input-keyboard-virtual
+Icon=$base/current/deckboard.svg
 Categories=Utility;Accessibility;
 EOF
 	list_in_settings

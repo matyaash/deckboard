@@ -738,3 +738,12 @@ DECISIONS
 
 STILL OPEN
 - Not tried on a real Deck: the look of both sizes and whether the tint is too weak or strong.
+
+
+2027-01-01  v0.11.1  An icon of its own, pictures in the README
+---------------------------------------------------------------
+- From the user: the icon should differ from the others in KDE's list of virtual keyboards.
+  All of them, ours included, used the same one from the system's icon theme.
+- Ours is still a keyboard, with the two cursors on it, one for each thumb. The menu entries
+  name the file directly: KDE accepts that, and uninstalling has nothing more to clean up.
+- The pictures in the README come from the tests, not from anybody's desktop.

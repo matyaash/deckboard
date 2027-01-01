@@ -10,7 +10,7 @@ def check(name, got, want):
     print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"\n     got  {got}\n     want {want}"))
 def package(v, build=""):
     d = f"{T}/down/{v}{build}"; os.makedirs(d)
-    for f in ("setup.sh", "config.example"): shutil.copy(f"{ROOT}/packaging/{f}", d)
+    for f in ("setup.sh", "config.example", "deckboard.svg"): shutil.copy(f"{ROOT}/packaging/{f}", d)
     open(d + "/VERSION", "w").write(v + "\n")
     shutil.copy("/bin/true", d + "/deckboard"); open(d + "/deckboard", "ab").write(build.encode())
     return d
@@ -26,6 +26,8 @@ try:
         os.makedirs(os.path.dirname(f"{H}/{f}"), exist_ok=True); open(f"{H}/{f}", "w").write("mine\n")
     mine = files()
     sh(package("0.1.0")); check("first install", (have(), now()), (["0.1.0"], "versions/0.1.0"))
+    icon = [l[5:].strip() for f in ("deckboard", "deckboard-virtual-keyboard") for l in open(f"{H}/.local/share/applications/{f}.desktop") if l.startswith("Icon=")]
+    check("both menu entries show our icon", (len(icon), all(map(os.path.isfile, icon))), (2, True))
     for v in ("0.2.0", "0.9.0"): shutil.copytree(f"{B}/versions/0.1.0", f"{B}/versions/{v}") # as left by older installers
     os.makedirs(B + "/kept"); open(B + "/kept/deckboard.desktop.2026", "w"); os.makedirs(B + "/versions/notes"); open(B + "/versions/notes/a", "w")
     open(H + "/.config/deckboard/config", "a").write("# my change\n")

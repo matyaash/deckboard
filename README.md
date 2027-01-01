@@ -1,8 +1,10 @@
-# Deckboard
+# <img src="packaging/deckboard.svg" width="40" alt=""> Deckboard
 
 An on-screen keyboard for the Steam Deck's Desktop Mode that works **without Steam**.
 It has the layout, colours and controls of Steam's own keyboard. STEAM + X always gives you a
 keyboard: Steam's while Steam is running, otherwise this one.
+
+![Deckboard with one cursor for each thumb](docs/images/trackpads.png)
 
 It is a small native program written from scratch. It contains no Valve code or artwork. If Steam is
 installed, its font is loaded from your own Steam folder.
@@ -22,6 +24,8 @@ Deckboard is listed under **System Settings > Keyboard > Virtual Keyboard**. Pic
 - tapping a text field with a finger opens it, leaving the field closes it; a mouse click does not open it;
 - windows make room, so the keyboard does not cover what you type;
 - STEAM + X still opens it anywhere, also without a text field.
+
+![Deckboard in KDE's list of virtual keyboards](docs/images/kde-list.png)
 
 If you pick another keyboard or "None", Deckboard is off, STEAM + X included. Only starting it from the
 app menu still shows it, until you close it.
@@ -68,10 +72,14 @@ down, for Alt+Tab or Ctrl+click), once more they are off. They add up. Or hold o
 End, Page Up, Page Down and the four arrows on the letters, and Ctrl, Alt, Super and Menu in the bottom row
 with a normal press. It stays until you press Fn again.
 
+![The Fn layer](docs/images/fn-layer.png)
+
 ### Xbox, PlayStation and other gamepads
 
 The two sticks stand in for the Deck's trackpads, on a docked Deck or on a PC with KDE (Wayland).
 Several can be connected at once. The keys show the names of the gamepad used last.
+
+![With an Xbox controller](docs/images/xbox.png)
 
 | Xbox | PlayStation | Does |
 |---|---|---|
@@ -105,6 +113,8 @@ On a PC, Deckboard needs permission to type (`/dev/uinput`). `setup.sh` tells yo
 **Shift + globe** opens the settings page. Every way of typing works there; B or "Done" goes back. A change
 counts at once and is saved.
 
+![The settings page](docs/images/settings.png)
+
 | Setting | Choices |
 |---|---|
 | Left / right hand color | a hint of color on the keys that hand reaches, and on its cursor; none by default |
@@ -112,6 +122,14 @@ counts at once and is saved.
 | Size | compact, or standard: as large as Steam's keyboard |
 | Vibration | of the trackpads: off, light, normal, strong |
 | Use with Steam | see [Together with Steam](#together-with-steam-experimental) |
+
+A color for each hand, here purple and teal:
+
+![Keys tinted by the hand that reaches them](docs/images/colors.png)
+
+The standard size:
+
+![Deckboard as large as Steam's keyboard](docs/images/standard-size.png)
 
 These and a few more are in `~/.config/deckboard/config`. After changing that file by hand, run
 `~/.local/share/deckboard/current/setup.sh restart`.
@@ -126,6 +144,8 @@ Deckboard has no language list of its own. It uses what you set in **System Sett
 - hold a key for accents and related characters. They come from KDE's own keyboard if it is installed,
   otherwise from the system's compose table. In a text field that KDE knows about (with Deckboard picked
   as virtual keyboard) all of them are offered, elsewhere only those the layout can type.
+
+![The Czech layout](docs/images/czech.png)
 
 Chinese, Japanese and Korean word input needs a separate program such as Fcitx.
 

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- A keyboard with the two cursors, one for each thumb. -->
+  <rect x="2" y="9" width="44" height="30" rx="4" fill="#23262e" stroke="#8b929a" stroke-width="2"/>
+  <path fill="#dcdedf" d="M6 13h6v6H6zM14 13h6v6h-6zM22 13h4v6h-4zM28 13h6v6h-6zM36 13h6v6h-6z
+    M6 21h4v6H6zM22 21h4v6h-4zM38 21h4v6h-4zM6 29h6v6H6zM14 29h20v6H14zM36 29h6v6h-6z"/>
+  <circle cx="16" cy="24" r="5" fill="#1a9fff" stroke="#23262e" stroke-width="1.5"/>
+  <circle cx="32" cy="24" r="5" fill="#ff9340" stroke="#23262e" stroke-width="1.5"/>
+</svg>
