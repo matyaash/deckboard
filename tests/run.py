@@ -382,7 +382,8 @@ def test_mouse_and_position():
     d.close()
 
 def test_dead_trackpads():
-    """Another program switched the trackpads' mouse off, as System Settings does through SDL."""
+    """Another program switched the trackpads' mouse off, as System Settings does through SDL.
+    Not at the same time as tests/kde.py: that opens the real System Settings, which counts."""
     d = Desk(); given = lambda: d.reports().count("8500")
     def rub(sec, mouse, far=.5):
         n = given(); steps = int(sec / .02)
@@ -393,13 +394,21 @@ def test_dead_trackpads():
     def program(name, flags):
         shutil.copy("/bin/sleep", P(name)); fd = os.open(P("hid"), flags)
         p = subprocess.Popen([P(name), "30"], pass_fds=[fd]); os.close(fd); return p
-    check("trackpads that work are left alone", rub(1, True), 0)
+    def scroll(sec, mouse, far=.9):
+        n = given(); steps = int(sec / .02)
+        for i in range(steps):
+            d.l = (.1, far * i / steps); d.send(settle=.02)
+            if mouse and i % 5 == 0: os.write(d.mouse, b"\0\0\0\1")
+        d.left(); return given() - n
+    check("nothing is sent without System Settings, whatever the thumbs do", (rub(.8, False), scroll(.8, False), rub(1, True), scroll(1, True), d.reports()), (0, 0, 0, 0, []))
+    p = program("systemsettings", os.O_RDWR)
+    check("System Settings open: trackpads that work are left alone", (rub(1, True), scroll(1, True)), (0, 0))
     check("a resting thumb is left alone", rub(1, False, far=.02), 0)
     check("dead trackpads are switched on again", rub(.8, False), 1)
     check("both settings are restored", d.reports()[-2:], ["8500", "8e00"])
-    time.sleep(1); p = program("systemsettings", os.O_RDWR)
-    check("also while System Settings is open", rub(.8, False), 1)
-    check("and it is noted who did it", open(P("deckboard.state")).read().strip(), "hidden 0, revived 2, left off 0, last taken by systemsettings"); p.kill(); p.wait()
+    check("and it is noted who did it", open(P("deckboard.state")).read().strip(), "hidden 0, revived 1, left off 0, last taken by systemsettings")
+    time.sleep(1); check("dead scrolling too", scroll(.8, False), 1); p.kill(); p.wait()
+    time.sleep(1); check("also just after Settings was closed", rub(.8, False), 1)
     time.sleep(1); p = program("some-game", os.O_RDWR)
     check("a game keeps the controller", rub(.8, False), 0); p.kill(); p.wait()
     time.sleep(1); p = program("just-reads", os.O_RDONLY | os.O_NONBLOCK)

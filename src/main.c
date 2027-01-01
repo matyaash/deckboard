@@ -1406,33 +1406,44 @@ static void listen_with_steam(bool on, int64_t now)
 /* Programs that look for game controllers (SDL, and with it System Settings as soon as it
  * opens, every 20 seconds) switch the trackpads' mouse off and leave it to the Deck to
  * switch it on again, which takes it 5 to 10 seconds. So while hidden: a thumb that moves
- * away without moving the mouse means that it is off. */
+ * away without moving the mouse means that it is off. But only while System Settings is
+ * open or was a moment ago: switching it on resets both trackpads, also in mid-scroll. */
+static int64_t settings_seen;	/* when System Settings last ran */
+static bool find_steam(void);
 static int mouse = -1;		/* the mouse that the trackpads are */
 static int revived;		/* how often we switched it on */
 static int left_off;		/* how often we did not, as a game uses the controller */
 static char taken_by[32] = "-";
 static void watch_mouse(void)
 {
-	static struct deck_state last;
-	static double x, y; /* where the thumb was when the mouse last moved */
-	static int64_t since, next;
+	static struct { double x, y; int64_t since; bool touch; } pad[2]; /* since the mouse last moved */
+	static int64_t next;
 	uint8_t d[64];
-	bool alive = false;
+	bool alive = false, dead = false;
 	if (mouse < 0)
 		return;
 	while (read(mouse, d, sizeof d) > 0)
 		alive = true;
 	int64_t now = now_ms();
-	bool touch = built_in.buttons & B(BI_RPAD_TOUCH);
-	if (alive || visible || releasing || !touch || !(last.buttons & B(BI_RPAD_TOUCH))) {
-		x = built_in.rx;
-		y = built_in.ry;
-		since = now;
+	for (int i = 0; i < 2; i++) {
+		bool touch = built_in.buttons & B(i ? BI_RPAD_TOUCH : BI_LPAD_TOUCH);
+		double px = i ? built_in.rx : built_in.lx, py = i ? built_in.ry : built_in.ly;
+		if (alive || visible || releasing || !touch || !pad[i].touch) {
+			pad[i].x = px;
+			pad[i].y = py;
+			pad[i].since = now;
+		}
+		pad[i].touch = touch;
+		/* the left one scrolls, in steps, and for certain only up and down */
+		dead |= now >= pad[i].since + 200 &&
+			(i ? hypot(px - pad[i].x, py - pad[i].y) >= .15 : fabs(py - pad[i].y) >= .5);
 	}
-	last = built_in;
-	if (hypot(built_in.rx - x, built_in.ry - y) < .15 || now < since + 200 || now < next)
+	if (!dead || now < next)
 		return;
 	next = now + 1000;
+	find_steam(); /* looks for System Settings too */
+	if (!settings_seen || now > settings_seen + 15000)
+		return; /* nobody switched it off: hands off while hidden */
 	char who[32];
 	bool used = deck_in_use(hid, who, sizeof who);
 	snprintf(taken_by, sizeof taken_by, "%s", *who ? who : "-");
@@ -3006,15 +3017,12 @@ static void with_steam_changed(void)
 
 static bool find_steam(void)
 {
-	const char *t = getenv("DECKBOARD_TEST_STEAM");
-	if (t)
-		return access(t, F_OK) == 0;
 	DIR *d = opendir("/proc");
 	if (!d)
 		return false;
 	bool found = false;
 	struct dirent *e;
-	while (!found && (e = readdir(d))) {
+	while ((e = readdir(d))) {
 		if (!isdigit((unsigned char)*e->d_name))
 			continue;
 		char path[300], name[32] = "";
@@ -3026,10 +3034,13 @@ static bool find_steam(void)
 		close(fd);
 		if (n > 0)
 			name[n] = 0;
-		found = !strcmp(name, "steam\n");
+		found |= !strcmp(name, "steam\n");
+		if (!strcmp(name, "systemsettings\n") || !strcmp(name, "kcmshell6\n"))
+			settings_seen = now_ms();
 	}
 	closedir(d);
-	return found;
+	const char *t = getenv("DECKBOARD_TEST_STEAM");
+	return t ? access(t, F_OK) == 0 : found;
 }
 
 /* Use the font from the user's own Steam installation when it is there. */

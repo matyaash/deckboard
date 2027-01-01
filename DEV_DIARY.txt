@@ -770,3 +770,20 @@ STILL OPEN
   switched off while System Settings is open). Nothing more to do. The freeze found in v0.4.3
   with Plasma Keyboard 6.8 is another KDE bug; its text stays in docs/, not reported.
 - The icon from v0.11.2 shows up on the user's Deck.
+
+
+2027-01-01  v0.11.3  Hands off the trackpads while hidden
+---------------------------------------------------------
+- From the user: Deckboard seems to interfere with scrolling on the left trackpad while
+  hidden, and it should not touch the controls then.
+- While hidden it sends only one thing: the command that switches the trackpads on again
+  (v0.5.2). It went out whenever the right thumb moved and the mouse did not, no matter
+  whether any program had switched them off. It resets both pads, so also a scroll under
+  way. An earlier report from the Deck, "last taken by -", fits: sent with nobody to blame.
+- DECISION: it is sent only while System Settings runs or ran in the last 15 seconds.
+  Otherwise nothing is sent while hidden. If another program does the same as Settings, the
+  Deck recovers by itself after about 10 seconds, as without Deckboard.
+- While Settings is open a dead left trackpad is noticed too, not only the right one.
+
+STILL OPEN
+- Whether this was what the user felt. Only the Deck can tell.
