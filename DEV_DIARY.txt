@@ -787,3 +787,15 @@ STILL OPEN
 
 STILL OPEN
 - Whether this was what the user felt. Only the Deck can tell.
+
+
+2027-01-01  To remove one day: the rescue of dead trackpads
+-----------------------------------------------------------
+- The user: the scrolling trouble is a side effect of our workaround for the System Settings
+  freeze (v0.5.2), so the workaround can go once KDE fixes the cause.
+- WHEN: KDE bug 527860 is fixed AND the Deck runs a Plasma version with the fix. To check,
+  use the right trackpad for a minute with System Settings open and Deckboard off
+  (setup.sh disable): no freezes means it can go.
+- WHAT: in src/main.c watch_mouse(), settings_seen, revived, left_off and taken_by; in
+  src/deck.c deck_open_mouse() and deck_in_use(); test_dead_trackpads in tests/run.py; the
+  lines about it in README.md. Then Deckboard sends nothing at all while hidden.
