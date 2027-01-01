@@ -182,7 +182,7 @@ static const char *test_pad(void) { return getenv("THUMBDECK_TEST_PAD"); }
 static void pad_open(struct pad *p)
 {
 	char path[64];
-	p->taken = mode == PADS_TAKEN;
+	p->taken = mode >= PADS_SHARED; /* the event device */
 	if (test_pad()) {
 		p->fd = open(test_pad(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
 		return;
@@ -194,7 +194,7 @@ static void pad_open(struct pad *p)
 			p->fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (p->fd < 0)
 			return;
-		if (ioctl(p->fd, EVIOCGRAB, 1) < 0)
+		if (mode == PADS_TAKEN && ioctl(p->fd, EVIOCGRAB, 1) < 0)
 			fprintf(stderr, "thumbdeck: another program holds the gamepad: %s\n", strerror(errno));
 		read_state(p);
 		return;

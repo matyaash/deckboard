@@ -100,7 +100,6 @@ login() {
 case ${1:-} in
 --install) window now || install ;; # without a desktop it just installs
 --install-only) install ;; # these are for the window
---restart) "$base/current/setup.sh" restart ;;
 --look) look_for_update ;;
 --fetch) fetch ;;
 --remove) remove ;;

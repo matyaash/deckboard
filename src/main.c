@@ -67,8 +67,7 @@ static struct {
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
-	    EMOJI, GLOBE, ARROW_LEFT, ARROW_RIGHT, PASTE, CLOSE,
-	    LABEL, OPTION, STEP, DONE }; /* these on the settings page */
+	    EMOJI, GLOBE, ARROW_LEFT, ARROW_RIGHT, PASTE, CLOSE };
 struct key {
 	enum type type;
 	int code;
@@ -95,9 +94,8 @@ static struct key keys[] = {
 enum { NKEYS = sizeof keys / sizeof *keys };
 static const int row_start[ROWS + 1] = {0, 14, 28, 41, 55, NKEYS};
 
-/* The settings page, in place of the keys: Shift + globe. */
-enum setting { THEME_LEFT, THEME_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, NSETTINGS,
-	       BOTH_HANDS, NAME_BOTH, NAME_LEFT, NAME_RIGHT /* more labels */ };
+/* What can be chosen in the window, see window.c: Shift + globe. */
+enum setting { THEME_LEFT, THEME_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, NSETTINGS };
 static const struct {
 	const char *title, *name;		/* name: in the settings file */
 	const char *choice[5], *value[5]; /* the themes have their own list */
@@ -109,33 +107,6 @@ static const struct {
 	{"Use with Steam (experimental)", "with_steam", {"Off", "Touch, mouse", "Trackpads too"}, {"0", "2", "1"}},
 	{"Size", "size", {"Compact", "Standard"}, {"compact", "standard"}},
 };
-#define O(s, n) {OPTION, (s) * 16 + (n)}
-#define L(s, w) {LABEL, s, w}
-#define P(hand, up, w) {STEP, (hand) * 2 + (up), w} /* hand: both, left, right */
-static struct key options[] = {
-	L(BOTH_HANDS, 26), P(0, 0, 7), L(NAME_BOTH, 0), P(0, 1, 7),
-	L(THEME_LEFT, 10), P(1, 0, 6), L(NAME_LEFT, 0), P(1, 1, 6), L(THEME_RIGHT, 11), P(2, 0, 6), L(NAME_RIGHT, 0), P(2, 1, 6),
-	L(REST, 26), O(2, 0), O(2, 1), O(2, 2), O(2, 3),
-	L(SIZE, 9), O(5, 0), O(5, 1), L(VIBRATION, 13), O(3, 0), O(3, 1), O(3, 2), O(3, 3),
-	L(WITH_STEAM, 26), O(4, 0), O(4, 1), O(4, 2), {DONE, 0, 18.5},
-};
-#undef O
-#undef L
-#undef P
-static const int option_rows[ROWS + 1] = {0, 4, 12, 17, 25, sizeof options / sizeof *options};
-/* What is on screen: the keys or the settings. */
-static struct key *board = keys;
-static const int *board_rows = row_start;
-#define NBOARD (board_rows[ROWS])
-static bool on_settings(void) { return board == options; }
-static struct key *option_key(enum setting s, int n)
-{
-	for (size_t i = 0; i < sizeof options / sizeof *options; i++)
-		if (options[i].type == OPTION && options[i].code == (int)s * 16 + n)
-			return &options[i];
-	return &options[1];
-}
-
 static bool have_altgr;		/* the ALTGR key is only shown for layouts that use it */
 static bool have_102nd, have_ro; /* the extra keys of European and Brazilian/Japanese keyboards */
 
@@ -480,13 +451,13 @@ static void layout(void)
 	for (int r = 0; r < ROWS; r++) {
 		double fixed = 0, x = 1, avail = panel_w - 4;
 		int flex = 0, col = 0;
-		for (int i = board_rows[r]; i < board_rows[r + 1]; i++)
-			if (shown(&board[i])) {
-				fixed += board[i].w;
-				flex += board[i].w == 0;
+		for (int i = row_start[r]; i < row_start[r + 1]; i++)
+			if (shown(&keys[i])) {
+				fixed += keys[i].w;
+				flex += keys[i].w == 0;
 			}
-		for (int i = board_rows[r]; i < board_rows[r + 1]; i++) {
-			struct key *k = &board[i];
+		for (int i = row_start[r]; i < row_start[r + 1]; i++) {
+			struct key *k = &keys[i];
 			if (!shown(k))
 				continue;
 			k->width = avail * (k->w ? k->w : (100 - fixed) / flex) / 100;
@@ -501,9 +472,9 @@ static void layout(void)
 
 static struct key *key_at(double x, double y)
 {
-	for (int i = 0; i < NBOARD; i++) {
-		struct key *k = &board[i];
-		if (shown(k) && k->type != LABEL && x >= k->x && x < k->x + k->width && y >= k->y && y < k->y + ROW_H)
+	for (int i = 0; i < NKEYS; i++) {
+		struct key *k = &keys[i];
+		if (shown(k) && x >= k->x && x < k->x + k->width && y >= k->y && y < k->y + ROW_H)
 			return k;
 	}
 	return NULL;
@@ -618,8 +589,19 @@ static void run(const char *cmd)
 	}
 }
 
-static void settings_show(bool on);
-static void setting_choose(enum setting s, int n);
+/* The window with the themes and settings. Through /proc, so it is there also after an update. */
+static void settings_open(void)
+{
+	if (fork() == 0) {
+		sigset_t none;
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, &none, NULL);
+		signal(SIGCHLD, SIG_DFL);
+		setsid();
+		execl("/proc/self/exe", "thumbdeck", "settings", "now", NULL);
+		_exit(127);
+	}
+}
 
 static void type_key(struct key *k)
 {
@@ -671,28 +653,10 @@ static void type_key(struct key *k)
 		tap(v && !sh && !ag ? v : KEY_V, false, false);
 		break;
 	}
-	case OPTION:
-		setting_choose(k->code / 16, k->code % 16);
-		return;
-	case STEP: {
-		int hand = k->code / 2, n = cfg.theme[hand == 2];
-		do /* past the custom themes that nobody made yet */
-			n = (n + (k->code % 2 ? 1 : NTHEMES - 1)) % NTHEMES;
-		while (n >= CUSTOM_LOOK && !custom_made[n - CUSTOM_LOOK]);
-		if (hand != 2)
-			setting_choose(THEME_LEFT, n);
-		if (hand != 1)
-			setting_choose(THEME_RIGHT, n);
-		return;
-	}
-	case DONE:
-		settings_show(false);
-		return;
-	case LABEL:
-		return;
 	case GLOBE:
 		if (shift) {
-			settings_show(true);
+			hide();
+			settings_open();
 			return;
 		}
 		if (bus) /* KDE answers with layoutChanged */
@@ -794,10 +758,6 @@ static const char *setting_value(enum setting s, int n)
 	return s <= THEME_RIGHT ? themes[n].name : settings[s].value[n];
 }
 
-static void with_steam_changed(void);
-static void reopen(void);
-static void settings_show(bool on);
-
 static void setting_set(enum setting s, int n)
 {
 	static const int rest[] = {0, 500, 1000, 2000};
@@ -809,40 +769,6 @@ static void setting_set(enum setting s, int n)
 	case WITH_STEAM: cfg.with_steam = atoi(settings[s].value[n]); break;
 	default: break;
 	}
-	dirty = true;
-}
-
-static void setting_choose(enum setting s, int n)
-{
-	setting_set(s, n);
-	config_store(settings[s].name, setting_value(s, n));
-	if (s == WITH_STEAM)
-		with_steam_changed();
-	if (s == SIZE) {
-		reopen();
-		settings_show(true);
-		focus = option_key(SIZE, n);
-	}
-}
-
-static void settings_show(bool on)
-{
-	if (on == on_settings())
-		return;
-	board = on ? options : keys;
-	board_rows = on ? option_rows : row_start;
-	focus = on ? &options[1] : &keys[33];
-	shift &= 4; /* a finger may still hold it */
-	shift_used = true;
-	fn = false;
-	x_due = 0;
-	for (int i = 0; i < NSLOTS; i++) { /* they point at what is no longer there */
-		slots[i].hover = slots[i].down = NULL;
-		slots[i].due = slots[i].nvar = 0;
-	}
-	for (int i = 0; i < NBOARD; i++)
-		board[i].flash = 0;
-	layout();
 	dirty = true;
 }
 
@@ -1051,14 +977,14 @@ static void navigate(int dir)
 	double cx = focus->x + focus->width / 2, best = 1e9;
 	struct key *k = NULL;
 	if (dx) {
-		for (int i = focus - board + dx; i >= 0 && i < NBOARD && board[i].row == focus->row && !k; i += dx)
-			if (shown(&board[i]) && board[i].type != LABEL)
-				k = &board[i];
+		for (int i = focus - keys + dx; i >= 0 && i < NKEYS && keys[i].row == focus->row && !k; i += dx)
+			if (shown(&keys[i]))
+				k = &keys[i];
 	} else { /* the one above or below, or next to that */
-		for (int i = 0; i < NBOARD; i++) {
-			struct key *b = &board[i];
+		for (int i = 0; i < NKEYS; i++) {
+			struct key *b = &keys[i];
 			double off = fmax(0, fmax(b->x - cx, cx - b->x - b->width));
-			if (shown(b) && b->type != LABEL && b->row == focus->row + dy && off < best) {
+			if (shown(b) && b->row == focus->row + dy && off < best) {
 				best = off;
 				k = b;
 			}
@@ -1110,8 +1036,6 @@ static bool left_hand(const struct key *k) { return k->x + k->width / 2 < panel_
 static double stick_x(int id, double x, double py)
 {
 	bool left = id == S_LEFT;
-	if (on_settings()) /* all to both, there is no hurry */
-		return panel_w * (1 + x) / 2;
 	struct key *row[NKEYS];
 	double from[NKEYS], width[NKEYS], share = 0, at = -1;
 	int n = 0;
@@ -1200,16 +1124,11 @@ static void controller_visible(void)
 	pad_update(S_LEFT, cur & B(BI_LPAD_TOUCH), deck.lx, deck.ly);
 	pad_update(S_RIGHT, cur & B(BI_RPAD_TOUCH), deck.rx, deck.ry);
 	if (cfg.grips)
-		grips(on_settings() ? 0 : cur);
+		grips(cur);
 	click(&slots[S_LEFT], BI_LPAD_CLICK, BI_L2, pressed, released, &l2_click);
 	click(&slots[S_RIGHT], BI_RPAD_CLICK, BI_R2, pressed, released, &r2_click);
 	if (!visible)
 		return;
-	if (on_settings()) { /* nothing is typed there */
-		pressed &= ~(B(BI_L2) | B(BI_R2) | B(BI_X) | B(BI_Y));
-		released &= ~B(BI_L3);
-	}
-
 	/* Away from the trackpads, L2 is Shift (while held) and R2 is Enter. */
 	if (pressed & B(BI_L2) && !l2_click) {
 		shift = 2;
@@ -1264,10 +1183,7 @@ static void controller_visible(void)
 	if (pressed & B(BI_MENU)) {
 		move_panel();
 	} else if (pressed & B(BI_B)) {
-		if (on_settings())
-			settings_show(false);
-		else
-			hide();
+		hide();
 	}
 }
 
@@ -1828,21 +1744,6 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	bool grip_on = m >= 0 && mod_grip[m];
 	if (m >= 0 && (is_mod(k) || grip_on))
 		tog = mods[m] | (grip_on ? 2 : 0);
-	if (k->type == LABEL) {
-		color(c, COL_TEXT, .7);
-		bool name = k->code >= NAME_BOTH;
-		const char *l = themes[cfg.theme[0]].title, *r = themes[cfg.theme[1]].title, *s;
-		char two[64];
-		snprintf(two, sizeof two, "%s + %s", l, r);
-		s = k->code == BOTH_HANDS ? "Theme for both hands" : k->code == NAME_BOTH ? l == r ? l : two
-		  : k->code == NAME_LEFT ? l : k->code == NAME_RIGHT ? r : settings[k->code].title;
-		if (name)
-			color(c, COL_TEXT, 1);
-		text(c, s, name ? 14 : 13, name ? PANGO_WEIGHT_BOLD : weight, x + 10, w - 20, name ? .5 : 0, cy);
-		return;
-	}
-	if (k->type == OPTION && setting_now(k->code / 16) == k->code % 16)
-		tog = 2;
 	bool hot = slots[S_LEFT].hover == k || slots[S_RIGHT].hover == k || slots[S_POINTER].hover == k ||
 		   (k == focus && by_dpad);
 
@@ -1859,8 +1760,6 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		bg = look.hot;
 		fg = glyph = COL_KEY;
 	}
-	if (hot && k->type == OPTION && tog && contrast(COL_ACCENT, look.hot) >= 2.4)
-		fg = COL_ACCENT;
 	if (key_pressed(k) || now - k->flash < 90) {
 		bg = COL_ACCENT;
 		fg = glyph = look.on_accent;
@@ -1979,20 +1878,6 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		color(c, fg, look.faint);
 		text(c, "Settings", 9 * z, weight, x, w, .5, y + 6);
 		break;
-	case OPTION: {
-		const char *t = settings[k->code / 16].choice[k->code % 16];
-		text(c, t, 13, weight, x, w, .5, cy);
-		break;
-	}
-	case STEP:
-		icon_arrow(c, cx, cy, k->code % 2 ? 0 : M_PI, 7);
-		break;
-	case DONE:
-		text(c, "Done", 13, PANGO_WEIGHT_MEDIUM, x, w, .5, cy);
-		badge(c, button(N_B), x + 6, bl, hot ? fg : glyph, bg);
-		break;
-	case LABEL:
-		break;
 	case ARROW_LEFT: case ARROW_RIGHT: {
 		if (fn) {
 			text(c, "Menu", 12, weight, x, w, .5, cy);
@@ -2025,13 +1910,13 @@ static void draw_board(cairo_t *c, int64_t now)
 	color(c, COL_PANEL, 1);
 	cairo_paint(c);
 
-	for (int i = 0; i < NBOARD; i++)
-		if (shown(&board[i]))
-			draw_key(c, &board[i], now);
+	for (int i = 0; i < NKEYS; i++)
+		if (shown(&keys[i]))
+			draw_key(c, &keys[i], now);
 
 	/* The white pulse that spreads out from a key as it is pressed. */
-	for (int i = 0; i < NBOARD; i++) {
-		struct key *k = &board[i];
+	for (int i = 0; i < NKEYS; i++) {
+		struct key *k = &keys[i];
 		double t = (now - k->flash) / (double)FLASH;
 		if (!shown(k) || !k->flash || t >= 1)
 			continue;
@@ -2047,7 +1932,7 @@ static void draw_board(cairo_t *c, int64_t now)
  * border is clear. The trackpads overlap in the middle, where the themes fade into each other. */
 static void draw_right(cairo_t *c, int64_t now)
 {
-	bool fade_all = on_settings() || pad_kind == KIND_DECK || !cfg.sticks;
+	bool fade_all = pad_kind == KIND_DECK || !cfg.sticks;
 	double near = panel_w * .42; /* nothing of the right hand begins before */
 	cairo_save(c);
 	cairo_rectangle(c, near, 0, panel_w - near, PANEL_H + 1);
@@ -2062,9 +1947,9 @@ static void draw_right(cairo_t *c, int64_t now)
 	for (int r = 0; r < ROWS; r++) {
 		bool soft = fade_all || r == ROWS - 1; /* the space bar is for both */
 		double from = soft ? near : panel_w, y = r ? 2 + r * ROW_H : 0, end = r == ROWS - 1 ? PANEL_H + 1 : 2 + (r + 1) * ROW_H;
-		for (int i = board_rows[r]; i < board_rows[r + 1]; i++)
-			if (shown(&board[i]) && !soft && !left_hand(&board[i]))
-				from = fmin(from, board[i].x);
+		for (int i = row_start[r]; i < row_start[r + 1]; i++)
+			if (shown(&keys[i]) && !soft && !left_hand(&keys[i]))
+				from = fmin(from, keys[i].x);
 		cairo_save(c);
 		cairo_rectangle(c, from, y, panel_w - from, end - y);
 		cairo_clip(c);
@@ -2514,7 +2399,6 @@ static void now_hidden(void)
 	if (!visible)
 		return;
 	visible = false;
-	settings_show(false);
 	shield_close();
 	force_store();
 	if (caps)
@@ -2583,8 +2467,7 @@ static void reopen(void)
 		overlay_create();
 	}
 	now_visible();
-	if (at >= board && at < board + NBOARD) /* not from the settings, which closed */
-		focus = at;
+	focus = at;
 	by_dpad = lit;
 }
 
@@ -3318,8 +3201,8 @@ int main(int argc, char **argv)
 	}
 	if (!strcmp(cmd, "window")) /* only for appimage.sh */
 		return window_main(argc > 2 ? argv[2] : "", argc > 3 ? argv[3] : "");
-	if (!strcmp(cmd, "settings")) /* installed by a package, see "make install" */
-		return window_main("settings", VERSION) > 0;
+	if (!strcmp(cmd, "settings")) /* "now": from the keyboard, with Shift + globe */
+		return window_main(argc > 2 && !strcmp(argv[2], "now") ? "choose" : "settings", VERSION) > 0;
 	if (!daemon && !quit && strcmp(cmd, "toggle")) {
 		puts("usage: thumbdeck [toggle|settings|daemon|quit|--version]\n"
 		     "  toggle  show or hide the keyboard (starts it if needed)\n"
@@ -3561,6 +3444,7 @@ int main(int argc, char **argv)
 				if (si.ssi_signo == SIGHUP) { /* changed in the settings window */
 					hide();
 					load_config();
+					with_steam_changed();
 				} else if (visible)
 					hide();
 				else

@@ -540,43 +540,86 @@ def test_sticks():
     check("sticks: a German row, with its extra key, is shared too", (found[0] | found[1], found[0] & found[1]), (set("zxcvbnm,./") | {"86"}, set())); d.close()
 
 def test_settings():
-    conf = lambda: open(P("cfg/thumbdeck/config")).read()
-    G = (158, ROW[4]); SH = (90, ROW[3]); OX = lambda n, of: 333 + (n + .5) * 945 / of # a choice's place
-    SX = lambda n: 116 + (n + .5) * 166; VX = lambda n: 614 + (n + .5) * 166
-    d = Desk(config="# mine\nhaptics = 3 \npad_scale = 1.0\nhaptics=1"); d.chord(); d.keys()
+    """Shift + globe closes the keyboard and opens the window, which a gamepad and arrow keys can use too."""
+    conf = lambda: open(P("cfg/thumbdeck/config")).read(); G = (158, ROW[4]); SH = (90, ROW[3])
+    os.environ["THUMBDECK_TEST_WINDOW"] = env["THUMBDECK_TEST_WINDOW"] = P("window")
+    def state():
+        l = open(P("window")).readline().split(); return PAGES.get(int(l[1]), l[1]), int(l[2])
+    PAGES = {0: "intro", 4: "settings", 6: "manage", 11: "themes", 12: "editor"}; gone = lambda: subprocess.run(["pgrep", "-f", "^thumbdeck settings now"], capture_output=True).returncode != 0
+    def forget():
+        if os.path.exists(P("window")): os.unlink(P("window"))
+    def opened(): d.wait(lambda: os.path.exists(P("window")) and len(open(P("window")).read().splitlines()) > 2); time.sleep(.3); return state()[0]
+    kbd = lambda: subprocess.Popen([ROOT + "/build/test-keyboard"], env=d.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    LEFT, RIGHT, UP, DOWN, ENTER, ESC = 105, 106, 103, 108, 28, 1
+    def press(*c):
+        for x in c: k.stdin.write(f"{x}\n"); k.stdin.flush(); time.sleep(.1)
+        return state()
+    d = Desk(config="# mine\nhaptics = 3 \npad_scale = 1.0\nhaptics=1"); d.chord(); d.keys(); forget()
     def at(x, y): d.left(*L(x, y)); d.tap("LCLICK"); d.left()
-    def atr(x, y): d.right(*R(x, y)); d.tap("RCLICK"); d.right()
-    at(*SH); d.shot("us-shift"); at(*G); d.shot("settings"); check("settings: Shift + globe opens them and types nothing", d.keys(), "")
-    at(594, ROW[1]); atr(811, ROW[1]); atr(OX(2, 4), ROW[2]); atr(VX(1), ROW[3]); d.shot("settings-chosen")
-    check("settings: saved, the rest of the file is kept", conf(), "# mine\nhaptics = 1\npad_scale = 1.0\ntheme_left = system\ntheme_right = everforest\nstick_rest = 1\n")
-    d.tap("X", "Y", "R2", "L2", "L3"); d.tap("R5"); at(100, ROW[2]); check("settings: buttons and titles type nothing", d.keys(), "")
-    d.tap("B"); check("settings: B goes back to the keys", d.visible(), True); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.right(*R(KX["p"], ROW[1])); d.shot("two-deck"); d.left(); d.right()
-    check("settings: and they type", d.keys(), "w")
-    a = [d.pixel(x, 800 - 239 + ROW[1] + 15) for x in (115, 750)]; check("two themes: each side has its own", a, ["202326", "2d353b"])
-    d.tap("B"); d.chord(); check("two themes: stay", d.pixel(115, 800 - 239 + ROW[1] + 15), a[0]); d.close()
+    at(*SH); d.shot("us-shift"); at(*G); check("settings: Shift + globe opens the window at the themes", opened(), "themes"); d.shot("settings")
+    check("settings: the keyboard closes and types nothing", (d.keys(), d.reports()[-2:]), ("", ["8500", "8e00"]))
+    k = kbd(); k.stdout.readline(); time.sleep(.2)
+    check("keys: no highlight at first", state()[1], 0); check("keys: the first press shows it, on the theme in use", press(RIGHT), ("themes", 50)); d.shot("settings-highlight")
+    check("keys: then it moves", (press(RIGHT, RIGHT), press(DOWN), press(LEFT), press(UP)), (("themes", 52), ("themes", 57), ("themes", 56), ("themes", 51)))
+    press(DOWN, ENTER); check("keys: Enter picks a theme, not saved yet", (state(), "theme" in conf()), (("themes", 56), False))
+    check("keys: up to the hands, the custom ones and the tabs", (press(UP, UP)[1] in (40, 41, 42), press(RIGHT, RIGHT, RIGHT, RIGHT)[1], press(UP)[1]), (True, 65, 16))
+    check("keys: the settings", press(ENTER), ("settings", 16)); seen = set()
+    for c in (DOWN, DOWN, DOWN, DOWN): seen.add((press(c)[1] - 100) // 16)
+    check("keys: each row can be reached", len(seen), 4); d.shot("settings-rows"); press(RIGHT, ENTER)
+    check("keys: Esc does not lose the choices, it goes to Save", press(ESC), ("settings", 5)); k.stdin.write("28\n"); k.stdin.flush(); d.wait(gone)
+    new = [l for l in conf().splitlines() if l.startswith("theme")]; check("keys: saved, the rest of the file is kept", (new, conf().startswith("# mine\nhaptics"), "pad_scale = 1.0" in conf()), (["theme_left = solarized", "theme_right = solarized"], True, True))
+    d.chord(); check("settings: the keyboard has them at once", d.pixel(450, 800 - 239 + ROW[4] + 12), "002b36"); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.left(); check("settings: and types", d.keys(), "w")
+    forget(); at(*SH); at(*G); opened(); was = conf(); k.stdin.write("1\n"); k.stdin.flush(); d.wait(gone); check("keys: Esc closes it when nothing changed", conf() == was, True)
+    k.stdin.close(); k.wait(3); d.close()
+    # the size and two themes, on the keyboard itself
+    d = Desk(config="theme_left = system\ntheme_right = everforest\n"); d.chord(); d.left(*L(KX["w"], ROW[1])); d.right(*R(KX["p"], ROW[1])); d.shot("two-deck"); d.left(); d.right()
+    check("two themes: each side has its own", [d.pixel(x, 800 - 239 + ROW[1] + 15) for x in (115, 750)], ["202326", "2d353b"]); d.close()
     d = Desk(config="size = standard\ntheme_left = abyss\ntheme_right = ember\n"); d.chord(); d.keys()
     big = lambda: (d.pixel(3, 443) != "3a6ea5", d.pixel(3, 438) == "3a6ea5"); check("standard: one and a half times as high", big(), (True, True)); d.shot("standard")
-    at(KX["w"], ROW[1]); atr(KX["p"], ROW[1]); check("standard: the trackpads reach the same keys", d.keys(), "w p")
+    at(KX["w"], ROW[1]); d.right(*R(KX["p"], ROW[1])); d.tap("RCLICK"); d.right(); check("standard: the trackpads reach the same keys", d.keys(), "w p")
     ptr = subprocess.Popen([POINTER], env=env | {"WAYLAND_DISPLAY": d.env["WAYLAND_DISPLAY"]}, stdin=subprocess.PIPE, text=True); time.sleep(.6)
     def click(x, row):
         for l in (f"m {x:.0f} {800 - 359 + 1.5 * ROW[row]:.0f}", "d", "u"): ptr.stdin.write(l + "\n"); ptr.stdin.flush(); time.sleep(.08)
     click(KX["a"], 2); click(KX["l"], 2); check("standard: and so does a mouse", d.keys(), "a l")
-    click(*(90, 3)); click(158, 4); d.shot("standard-settings"); click(SX(0), 3); time.sleep(.3); d.shot("settings-compact")
-    check("size: changes at once, and the page stays", (d.pixel(3, 443), d.pixel(3, 565) != "3a6ea5", d.keys(), "size = compact" in conf()), ("3a6ea5", True, "", True))
-    at(SX(1), ROW[3]); time.sleep(.3); check("size: and back", big(), (True, True)); d.tap("B"); d.tap("MENU"); time.sleep(.2); check("size: also at the top", (d.pixel(3, 355) != "3a6ea5", d.pixel(3, 362)), (True, "3a6ea5"))
+    open(P("cfg/thumbdeck/config"), "w").write("size = compact\n"); d.proc.send_signal(signal.SIGHUP); time.sleep(.3); check("size: new settings close it", d.pixel(3, 797), "3a6ea5")
+    d.chord(); check("size: and it opens compact", (d.pixel(3, 443), d.pixel(3, 565) != "3a6ea5"), ("3a6ea5", True)); d.chord()
+    open(P("cfg/thumbdeck/config"), "w").write("size = standard\n"); d.proc.send_signal(signal.SIGHUP); time.sleep(.3); d.chord(); d.tap("MENU"); time.sleep(.2); check("size: standard again, also at the top", (d.pixel(3, 355) != "3a6ea5", d.pixel(3, 362)), (True, "3a6ea5"))
     ptr.stdin.close(); ptr.wait(3); d.close()
     d = Desk(pad=1, config="theme_left = abyss\ntheme_right = ember\ntint_left = orange\nstick_rest = 0\n"); d.pad_chord(); d.keys()
-    lts = lambda: (d.axis(2, 255), d.axis(2, 0)); stk = lambda x, y: d.ev((3, 0, int(x * 32767)), (3, 1, int(-y * 32767)))
+    stk = lambda x, y: d.ev((3, 0, int(x * 32767)), (3, 1, int(-y * 32767)))
     stk(-.4, .4); stk(0, 0); d.pad("SOUTH"); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); check("settings: no resting, LT is Shift at once", d.keys()[:6], "+Shift")
-    stk(-.4, .4); d.ev((3, 3, 20000), (3, 4, -10000)); d.shot("two-pad"); edge = [d.pixel(x, 800 - 239 + ROW[r] + 18) for r, x in ((0, 570), (0, 600), (1, 625), (1, 655), (2, 565), (2, 595), (3, 625), (3, 655))]; check("two themes: a clear border between the sticks", edge, ["0a1420", "1c1513"] * 4); stk(0, 0); d.ev((3, 3, 0), (3, 4, 0))
-    for c, v, n in ((17, 1, 3), (16, -1, 1)): # D-pad to the globe key, Shift held
-        for _ in range(n): d.axis(c, v); d.axis(c, 0)
-    d.keys(); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); d.pad("START"); d.axis(16, 1); d.axis(16, 0); d.keys(); d.pad("SOUTH"); moved = d.keys(); d.pad("START"); check("settings: moving from there goes back to the keys", moved, "h")
-    for c, v, n in ((16, -1, 1), (17, 1, 2), (16, -1, 1)): # to the globe key again
-        for _ in range(n): d.axis(c, v); d.axis(c, 0)
-    d.keys(); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); d.shot("settings-pad")
-    d.axis(17, 1); d.axis(17, 0); d.pad("SOUTH"); d.keys(); d.pad("EAST"); check("settings: with a gamepad too", (d.visible(), "theme_left = black" in conf()), (True, True))
-    d.pad("EAST"); check("settings: B then closes the keyboard", d.visible(), False); d.close()
+    stk(-.4, .4); d.ev((3, 3, 20000), (3, 4, -10000)); d.shot("two-pad"); edge = [d.pixel(x, 800 - 239 + ROW[r] + 18) for r, x in ((0, 570), (0, 600), (1, 625), (1, 655), (2, 565), (2, 595), (3, 625), (3, 655))]; check("two themes: a clear border between the sticks", edge, ["0a1420", "1c1513"] * 4)
+    d.close(); env.pop("THUMBDECK_TEST_WINDOW"); os.environ.pop("THUMBDECK_TEST_WINDOW")
+
+def test_window_pad():
+    """The window with an ordinary gamepad: every page, and the color editor."""
+    d = Desk(config="theme_left = abyss\ntheme_right = abyss\n"); conf = P("cfg/thumbdeck/config"); os.mkfifo(P("wpad")); f = os.open(P("wpad"), os.O_RDWR)
+    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], THUMBDECK_TEST_WINDOW=P("window"), THUMBDECK_TEST_PAD=P("wpad"), THUMBDECK_TEST_PAD_KIND="1")
+    def state(): l = open(P("window")).readline().split(); return int(l[1]), int(l[2])
+    def start(*a):
+        if os.path.exists(P("window")): os.unlink(P("window"))
+        w = subprocess.Popen([BIN, *a], env=e); d.wait(lambda: os.path.exists(P("window")) and len(open(P("window")).read().splitlines()) > 2); time.sleep(.3); return w
+    def ev(*x): os.write(f, b"".join(struct.pack("<qqHHi", 0, 0, *i) for i in (*x, (0, 0, 0)))); time.sleep(.07)
+    def pad(s, n=1): # l r u d, A, B
+        for c in s * n:
+            if c in "lrud": a, v = {"l": (16, -1), "r": (16, 1), "u": (17, -1), "d": (17, 1)}[c]; ev((3, a, v)); ev((3, a, 0))
+            else: ev((1, PAD["SOUTH" if c == "A" else "EAST"], 1)); ev((1, PAD["SOUTH" if c == "A" else "EAST"], 0))
+        return state()
+    w = start("window"); check("pad: A first shows the highlight, on Next", pad("A"), (0, 1)); check("pad: A goes on, B back", (pad("A")[0], pad("B")[0]), (1, 0)); pad("B"); check("pad: B closes the introduction", w.wait(3), 0)
+    w = start("settings", "now"); check("pad: starts at the themes", state(), (11, 0)); ev((3, 0, 30000)); ev((3, 0, 0)); check("pad: the stick works too, on the theme in use", state(), (11, 53))
+    ev((3, 0, 30000)); time.sleep(.9); ev((3, 0, 0)); check("pad: holding it goes on to the end of the row", state(), (11, 54))
+    check("pad: to an empty custom theme", pad("u")[1] in (64, 65), True); pad("A"); check("pad: A makes it", state()[0], 12); d.shot("pad-editor")
+    for _ in range(12):
+        if state()[1] in (88, 89): break
+        pad("l")
+    hue = lambda: d.pixel(160 + 24 + 219, 75 + 334 + 2); field = state()[1]; pad("l", 3); at = state()[1]; check("pad: to the color square", at, 88)
+    before = d.pixel(160 + 24 + 100, 75 + 62 + 250); pad("A"); ev((3, 17, -1)); time.sleep(1.4); ev((3, 17, 0)); d.shot("pad-color"); check("pad: A, then the D-pad changes the color", (state(), d.pixel(160 + 24 + 100, 75 + 62 + 250) != before), ((12, 88), True))
+    pad("A"); pad("r"); check("pad: A ends that", state(), (12, 89)); pad("A"); pad("d", 3); pad("B"); check("pad: B too, on the bar", state(), (12, 89)); check("pad: B then goes back to the themes", pad("B")[0], 11)
+    check("pad: B does not lose the changes", (pad("B"), pad("B"), "custom" in open(conf).read()), ((11, 5), (11, 5), False)); pad("l"); check("pad: Keep is next to it", state(), (11, 6)); pad("A"); check("pad: and forgets them", (w.wait(3), "custom" in open(conf).read()), (0, False))
+    w = start("window", "manage", "0.17.1"); pad("d"); check("pad: the main page, B from a question", (pad("dr")[1], pad("A")[0], pad("B")[0]), (9, 8, 6)); pad("B"); check("pad: B closes", w.wait(3), 0)
+    # not while another window is in front
+    w = start("settings", "now"); pad("r"); was = state(); o = subprocess.Popen([BIN, "window"], env=e | dict(THUMBDECK_TEST_WINDOW=P("other"), THUMBDECK_TEST_PAD=P("nopad"))); time.sleep(.8); pad("rr"); check("pad: nothing while another window is in front", state(), was)
+    o.terminate(); o.wait(); w.terminate(); w.wait(); os.close(f); check("pad: the keyboard did not notice", (d.keys(), d.visible()), ("", False)); d.close()
 
 def test_themes():
     conf = lambda: open(P("cfg/thumbdeck/config")).read(); top = 800 - 239
@@ -590,9 +633,7 @@ def test_themes():
     def at(x, y): d.left(*L(x, y)); d.tap("LCLICK"); d.left()
     key = lambda: (d.pixel(3, top + 1), d.pixel(700, top + ROW[4] + 12)) # between the keys, and the space bar
     look = lambda n: (hx(T_[n][0]), hx(T_[n][1]))
-    check("themes: Steam's look to begin with", key(), look("steam")); at(90, ROW[3]); at(158, ROW[4]); atr = lambda x, y: (d.right(*R(x, y)), d.tap("RCLICK"), d.right()); atr(1232, ROW[0]); atr(1232, ROW[0]); d.shot("theme-settings"); d.tap("B")
-    check("themes: two steps to Black, saved", (key(), "theme_left = black\ntheme_right = black\n" in conf(), d.keys()), (look("black"), True, "")); d.shot("theme-black")
-    at(90, ROW[3]); at(158, ROW[4]); at(377, ROW[0]); at(377, ROW[0]); at(377, ROW[0]); d.tap("B"); check("themes: back past the first to the last", (key(), "theme_left = everforest\ntheme_right = everforest\n" in conf()), (look("everforest"), True)); d.close()
+    check("themes: Steam's look to begin with", key(), look("steam")); d.close(); d = Desk(config="theme_left = black\ntheme_right = black\n"); d.chord(); check("themes: Black", key(), look("black")); d.shot("theme-black"); d.close()
     d = Desk(config="theme = gruvbox\n"); d.chord(); check("themes: the setting of 0.14 still counts", key(), look("gruvbox")); d.close()
     d = Desk(config="theme_right = ember\n"); d.chord(); at2 = lambda x: d.pixel(x, top + ROW[4] + 12); mid = at2(640); check("two themes: trackpads, they fade into each other", (at2(450), at2(735), mid not in ("0e141b", "1c1513")), ("0e141b", "1c1513", True)); d.close()
     # KDE's colors: a scheme that is only named, then an accent, a light one, and nonsense
@@ -642,13 +683,13 @@ def test_window():
     spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
     go(C(3, 3)); d.shot("window-chosen")
     check("window: nothing is saved yet", open(conf).read(), orig)
-    script("script", f'echo "$1" >>"{P("did")}"\n'); check("window: Save", (go("SAVE", .5), did()), ("ready", ["--install-only", "--restart"])); d.shot("window-ready")
+    script("script", f'echo "$1" >>"{P("did")}"\n'); check("window: Save", (go("SAVE", .5), did()), ("ready", ["--install-only"])); d.shot("window-ready")
     new = open(conf).read(); check("window: only the choices changed in the file", [l for l in new.splitlines() if l not in orig.splitlines()], ["size = standard", "theme_left = dracula", "theme_right = ember", "haptics = 3"])
     go_end = lambda a: (click(a), w.wait(3))[1]
     check("window: opens KDE's page", (go_end("KDE"), time.sleep(.2), open(P("kdepage")).read().strip()), (0, None, "kcm_virtualkeyboard"))
     w = start("manage", "0.13.0"); d.shot("window-manage"); check("window: when installed", page(), "manage"); check("window: the introduction again", (go("INTRO"), go("NEXT"), go("HOME")), ("intro", "ways", "manage"))
-    go("SETTINGS"); go(K(7)); go("T_SETTINGS"); go(C(5, 0)); go(C(3, 1)); check("window: Keep changes nothing", (go("KEEP"), open(conf).read() == new, len(did())), ("manage", True, 2))
-    go("SETTINGS"); go("T_SETTINGS"); d.shot("window-kept"); go(C(2, 0)); check("window: saving from there", (go("SAVE", .5), "stick_rest = 0\n" in open(conf).read(), len(did())), ("manage", True, 3))
+    go("SETTINGS"); go(K(7)); go("T_SETTINGS"); go(C(5, 0)); go(C(3, 1)); check("window: Keep changes nothing", (go("KEEP"), open(conf).read() == new, len(did())), ("manage", True, 1))
+    go("SETTINGS"); go("T_SETTINGS"); d.shot("window-kept"); go(C(2, 0)); check("window: saving from there", (go("SAVE", .5), "stick_rest = 0\n" in open(conf).read(), len(did())), ("manage", True, 1))
     # updates: nothing new, no internet, a new one
     script("script", "true\n"); check("window: no update", go("LOOK", .5), "manage"); d.shot("window-newest")
     script("script", "echo no internet; exit 1\n"); check("window: looking fails, and back", (go("LOOK", .5), go("HOME")), ("trouble", "manage"))

@@ -134,6 +134,15 @@ static void paste(void)
 
 /* ---------- what happens ---------- */
 
+/* The color chosen on the square and the bar, which black and grey would forget. */
+static void picked(void)
+{
+	double h = hue, s = sat, v = val;
+	part_set(from_hsv(h, s, v));
+	custom_use();
+	hue = h, sat = s, val = v;
+}
+
 /* While the finger or the mouse is down on the square or the bar. */
 static void pick(int a)
 {
@@ -144,10 +153,7 @@ static void pick(int a)
 	} else {
 		hue = fmin(y, .9999);
 	}
-	double h = hue, s = sat, v = val;
-	part_set(from_hsv(h, s, v));
-	custom_use();
-	hue = h, sat = s, val = v; /* black and grey would forget them */
+	picked();
 }
 
 static void editor_act(int a)
@@ -307,6 +313,8 @@ static void draw_editor(cairo_t *c)
 	para(c, *note ? note : hard ? "The letters are hard to read on these keys." : weak ? "The highlight hardly stands out from the keys."
 	     : all_colors ? "" : "The other colors are made to fit these two. \"All colors\" lets you choose each.",
 	     14, RIGHT_X, PICK_Y + 212, RIGHT_W, hard || weak || *note ? 1 : .7);
-	para(c, "Click a key in the preview to choose its color.", 13, EDGE, ASIDE_Y + 10, 500, .7);
+	para(c, adjusting ? "The D-pad changes the color. Press A when it is right."
+	     : steer ? "Press A on the color field or the bar to change it with the D-pad."
+	     : "Click a key in the preview to choose its color.", 13, EDGE, ASIDE_Y + 10, 500, .7);
 	button_at(c, "Done", WIN_W - EDGE - 140, ASIDE_Y, 140, DONE_IT, true);
 }

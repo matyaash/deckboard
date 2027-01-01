@@ -5,8 +5,9 @@
 
 /* Watching uses the old joystick device: KDE can move the mouse with a gamepad, but
  * stops as soon as another program opens the gamepad's event device. Taking opens
- * that one, for us alone, so nothing else reacts while the keyboard is open. */
-enum pads_mode { PADS_OFF, PADS_WATCHED, PADS_TAKEN };
+ * that one, for us alone, so nothing else reacts while the keyboard is open. Sharing
+ * opens it too, but the keyboard in the background still notices its buttons. */
+enum pads_mode { PADS_OFF, PADS_WATCHED, PADS_SHARED, PADS_TAKEN };
 enum pad_kind { KIND_DECK, KIND_XBOX, KIND_SONY, KIND_NINTENDO };
 
 #define MAX_PADS 4

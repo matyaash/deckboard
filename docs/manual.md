@@ -143,10 +143,18 @@ On a PC, Thumbdeck needs permission to type (`/dev/uinput`). `setup.sh` tells yo
 
 ## Settings
 
-**Shift + globe** opens the settings page. Every way of typing works there; B or "Done" goes back. A change
-counts at once and is saved.
+**Shift + globe** closes the keyboard and opens the window for themes and settings, the same one as in the AppImage.
+Nothing counts until you press Save. With touch or a mouse, just tap. With a gamepad or the Deck's buttons:
 
-![The settings page](images/settings.png)
+| Button | In the window |
+|---|---|
+| D-pad, left stick | the first press shows the highlight, then it moves |
+| A | choose |
+| B | back. If you changed something, it goes to Save first, so nothing is lost |
+
+On a keyboard these are the arrow keys, Enter and Esc.
+
+![The settings in the window](images/installer-settings.png)
 
 | Setting | Choices |
 |---|---|
@@ -160,16 +168,12 @@ The standard size:
 
 ![Thumbdeck as large as Steam's keyboard](images/standard-size.png)
 
-The same settings in the window of the AppImage:
-
-![The settings in the AppImage's window](images/installer-settings.png)
-
 These and a few more are in `~/.config/thumbdeck/config`. After changing that file by hand, run
 `~/.local/share/thumbdeck/current/setup.sh restart`.
 
 ## Themes
 
-Steam's look is the default. Nine more are in the window of the AppImage, and on the settings page. They are in an
+Steam's look is the default. Nine more are in the window (Shift + globe). They are in an
 order in which neighbors go well together:
 
 ![All ten themes](images/themes.png)
@@ -216,7 +220,7 @@ AppImage of an older [release](https://github.com/matyaash/thumbdeck-keyboard/re
 ## Together with Steam (experimental)
 
 Off by default, because Steam keeps control of the buttons and the mouse. To try it, pick "Trackpads too"
-on the [settings page](#settings).
+in the [settings](#settings).
 
 - A tap on a text field then opens Thumbdeck while Steam runs. STEAM + X opens Steam's keyboard, and
   Thumbdeck stays away as long as that is on screen.
@@ -233,7 +237,7 @@ on the [settings page](#settings).
 
 - The emoji key opens KDE's emoji picker; there are no Steam stickers.
 - It is smaller unless you pick the standard size.
-- The small Ctrl, Alt, Super and Esc labels, the back button hints, the Fn layer and the settings page are additions.
+- The small Ctrl, Alt, Super and Esc labels, the back button hints, and the Fn layer are additions.
 - The smiley, globe, Paste and Tab act when you let go, as holding them means something else.
 - Holding a key offers accents from the system's lists, not Steam's own.
 - No Chinese/Japanese/Korean word input.

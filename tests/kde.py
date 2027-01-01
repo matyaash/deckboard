@@ -22,7 +22,7 @@ env = dict(os.environ, HOME=T, XDG_RUNTIME_DIR=T, XDG_CONFIG_HOME=P(".config"), 
            XDG_MENU_PREFIX="plasma-", LIBGL_ALWAYS_SOFTWARE="1", KWIN_WAYLAND_NO_PERMISSION_CHECKS="1",
            LANG="C.UTF-8", LC_ALL="C.UTF-8", QT_QUICK_BACKEND="software",
            THUMBDECK_TEST_HID=P("hid"), THUMBDECK_TEST_KEYS=P("keys"), THUMBDECK_TEST_REPORTS=P("reports"),
-           THUMBDECK_TEST_STEAM=P("steam"), KWIN_IM_WAYLAND_DEBUG="1")
+           THUMBDECK_TEST_STEAM=P("steam"), THUMBDECK_TEST_WINDOW=P("window"), KWIN_IM_WAYLAND_DEBUG="1")
 for v in ("WAYLAND_DISPLAY", "DISPLAY", "QT_QPA_PLATFORM"): env.pop(v, None)
 if "--overview" in sys.argv: env["THUMBDECK_TEST_EFFECTS"] = "org.test.Effects"
 env.update({k.replace("THUMBDECK", "DECKBOARD"): v for k, v in env.items() if k.startswith("THUMBDECK")}) # for versions up to 0.16.1
@@ -372,10 +372,20 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     height = lambda: int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0])
     low = height()
     top = lambda: shot("kde-top").getpixel((300, 0)) == (0x23, 0x26, 0x2e)
-    touch(90, 561 + 167); touch(158, 561 + 214); touch(365, 561 + 167); time.sleep(.4); shot("kde-standard")
-    check("standard size picked while typing: windows make the room it needs", (drawn(), height()), (True, low - 120))
-    touch(199, 800 - 359 + 250); time.sleep(.4); check("and compact again", (drawn(), height()), (True, low)); tap("B")
-    check("B leaves the settings, the keyboard stays", drawn())
+    def window(): # Shift + globe
+        if os.path.exists(P("window")): os.unlink(P("window"))
+        touch(90, 561 + 167); touch(158, 561 + 214); until(lambda: os.path.exists(P("window")) and len(open(P("window")).read().splitlines()) > 2); time.sleep(.6)
+    steered = lambda: [int(x) for x in open(P("window")).readline().split()[1:]]
+    closed = lambda: subprocess.run(["pgrep", "-f", "^thumbdeck settings now"], capture_output=True).returncode != 0
+    def size(*more): # with the keys that the Deck's D-pad, A and B send: to "Settings", a size, Save
+        for c in (106, 103, 103, 106, 106, 106, 106, 103, 28, 108, *more, 28, 1, 28): ev(f"k {c}"); time.sleep(.12)
+        until(closed); time.sleep(.5)
+    window(); shot("kde-window"); check("Shift + globe: the window opens, the keyboard closes", (steered(), drawn(), grabbed()), ([11, 0], False, False))
+    ev("k 106"); time.sleep(.2); check("it is in front and gets the D-pad", steered(), [11, 50]); ev("k 1"); until(closed); check("and B closes it", closed())
+    time.sleep(.5); touch(1000, 400); touch(300, 130); check("tapping the field again opens the keyboard", drawn()); window(); size()
+    touch(1000, 400); touch(300, 130); time.sleep(.4); shot("kde-standard"); check("standard size picked there: windows make the room it needs", (drawn(), height()), (True, low - 120))
+    chord(); open(P(".config/thumbdeck/config"), "a").close(); subprocess.run(["sed", "-i", "s/^size = .*/size = compact/", P(".config/thumbdeck/config")]); subprocess.run(["kill", "-HUP", str(pid())]); time.sleep(.3)
+    touch(1000, 400); touch(300, 130); time.sleep(.4); check("and compact again", (drawn(), height()), (True, low))
     tap("MENU"); time.sleep(.3); check("the menu button moves it to the top", (top(), drawn()), (True, False))
     full = height(); check("windows get their space back", full - low, 239)
     tap("A"); tap("A"); check("it types at the top", keys(), [34])

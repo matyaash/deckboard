@@ -21,7 +21,7 @@ steam_x = 1
 # 1 = like the Deck's trackpads, each with its own cursor; LT / RT press the key
 # 0 = the left stick moves the highlight from key to key, like the D-pad
 sticks = 1
-# Shift + globe on the keyboard opens a page for the settings below, and for themes, size, haptics and with_steam.
+# Shift + globe on the keyboard opens a window for the settings below, and for themes, size, haptics and with_steam.
 # seconds that a stick let go rests on the key in the middle; the triggers type there meanwhile
 stick_rest = 2
 # 1 = back buttons: L4 Ctrl, R4 Alt, L5 Meta, R5 Esc (Steam's keyboard has none of these)

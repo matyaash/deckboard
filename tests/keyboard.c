@@ -34,11 +34,16 @@ int main(int argc, char **argv)
 	struct zwp_virtual_keyboard_v1 *k = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(mgr, seat);
 	zwp_virtual_keyboard_v1_keymap(k, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd, n);
 	wl_display_roundtrip(d);
-	zwp_virtual_keyboard_v1_key(k, 0, 1, 1); /* a key press makes it the current keyboard */
-	zwp_virtual_keyboard_v1_key(k, 1, 1, 0);
+	zwp_virtual_keyboard_v1_key(k, 0, 183, 1); /* F13: a key press makes it the current keyboard */
+	zwp_virtual_keyboard_v1_key(k, 1, 183, 0);
 	wl_display_roundtrip(d);
 	puts("ready");
 	fflush(stdout);
-	while (getchar() != EOF) {}
+	int code; /* then a key to tap per line */
+	for (uint32_t t = 2; scanf("%d", &code) == 1; t += 2) {
+		zwp_virtual_keyboard_v1_key(k, t, code, 1);
+		zwp_virtual_keyboard_v1_key(k, t + 1, code, 0);
+		wl_display_roundtrip(d);
+	}
 	return 0;
 }

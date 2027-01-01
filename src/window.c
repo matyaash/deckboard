@@ -26,6 +26,15 @@ static bool finger;	/* on the window: what the mouse pointer does meanwhile is n
 static int finger_id;
 static bool managing, had_config, selected = true;
 static bool packaged;		/* installed by the system: it updates and removes it, not this window */
+static bool choosing;		/* opened by the keyboard, only to choose */
+/* With the D-pad, a stick or the arrow keys, as an alternative to pointing. */
+static bool steer;		/* the highlight is shown, from the first press until something is pointed at */
+static bool adjusting;		/* it is on the color square or bar, and changes the color */
+static int chosen, main_act;	/* where the highlight is; the button that leads on */
+static enum page drawn;		/* whose buttons the widgets are */
+static bool win_active;
+static int step_dir;
+static int64_t step_due;
 static bool installing, installed;	/* the work is or was installing, and it is in place */
 static enum page home = MANAGE;	/* where "Back" leads once installed */
 static char have[32], offer[32];	/* the version installed, and the one to change to */
@@ -79,6 +88,8 @@ static bool widget(double x, double y, double w, double h, int act)
 static void button_at(cairo_t *c, const char *s, double x, double y, double w, int act, bool main)
 {
 	bool hot = widget(x, y, w, 38, act);
+	if (main)
+		main_act = act;
 	bool down = held == act && hot;
 	color(c, down ? look.hot : main ? COL_ACCENT : hot ? look.hover : COL_KEY, 1);
 	rounded(c, x, y, w, 38, 4);
@@ -311,10 +322,32 @@ static void draw_settings(cairo_t *c)
 
 #include "editor.c"
 
+static struct widget *find_widget(int act)
+{
+	for (int i = 0; i < nwidgets; i++)
+		if (widgets[i].act == act)
+			return &widgets[i];
+	return NULL;
+}
+
+/* Where the highlight is. On a page that lacks it: on what is chosen there, or the main button. */
+static struct widget *highlighted(void)
+{
+	struct widget *w = find_widget(chosen);
+	if (!w) {
+		chosen = page == THEMES ? CARD + cfg.theme[hand == 2] : page == SETTINGS ? CHOICE + SIZE * 16 + setting_now(SIZE)
+		       : page == EDITOR ? SWATCH + (int)part : main_act;
+		w = find_widget(chosen);
+	}
+	if (!w && nwidgets)
+		chosen = (w = &widgets[0])->act;
+	return w;
+}
+
 static void draw_window(cairo_t *c)
 {
 	static const double right = WIN_W - EDGE;
-	nwidgets = 0;
+	nwidgets = main_act = 0;
 	switch (page) {
 	case INTRO:
 		heading(c, "Welcome to Thumbdeck Keyboard");
@@ -447,10 +480,21 @@ static void draw_window(cairo_t *c)
 	case FETCHED:
 		break;
 	}
+	drawn = page;
+	struct widget *at = steer ? highlighted() : NULL;
+	if (at) {
+		rounded(c, at->x - 2, at->y - 2, at->w + 4, at->h + 4, 6);
+		color(c, 0, 1);
+		cairo_set_line_width(c, 6);
+		cairo_stroke_preserve(c);
+		color(c, adjusting ? COL_ACCENT : 0xffffff, 1);
+		cairo_set_line_width(c, 3);
+		cairo_stroke(c);
+	}
 	const char *t = getenv("THUMBDECK_TEST_WINDOW"); /* where the buttons are */
 	FILE *f = t ? fopen(t, "w") : NULL;
 	if (f) {
-		fprintf(f, "page %d\n", page);
+		fprintf(f, "page %d %d\n", page, at ? at->act : 0);
 		for (int i = 0; i < nwidgets; i++)
 			fprintf(f, "%d %.0f %.0f\n", widgets[i].act, win_x + (widgets[i].x + widgets[i].w / 2) * win_zoom,
 				win_y + (widgets[i].y + widgets[i].h / 2) * win_zoom);
@@ -592,6 +636,26 @@ static bool picked_in_kde(void)
 	return yes;
 }
 
+static bool custom_changed(int i)
+{
+	return custom_made[i] && (!made_before[i] || memcmp(&custom[i], &custom_before[i], sizeof *custom));
+}
+static bool choices_changed(void)
+{
+	bool yes = false;
+	for (int i = 0; i < NCUSTOM; i++)
+		yes |= custom_changed(i);
+	for (int i = 0; i < NSETTINGS; i++)
+		yes |= setting_now(i) != before[i];
+	return yes;
+}
+static void choices_done(void)
+{
+	page = managing ? MANAGE : READY;
+	if (choosing)
+		win_end = END_CLOSED;
+}
+
 static void act(int a)
 {
 	dirty = true;
@@ -630,29 +694,24 @@ static void act(int a)
 		memcpy(custom_made, made_before, sizeof custom_made);
 		for (int i = 0; i < NSETTINGS; i++)
 			setting_set(i, before[i]);
-		page = managing ? MANAGE : READY;
+		choices_done();
 		break;
 	case SAVE: {
-		bool changed = false;
+		bool changed = choices_changed();
 		for (int i = 0; i < NCUSTOM; i++)
-			if (custom_made[i] && (!made_before[i] || memcmp(&custom[i], &custom_before[i], sizeof *custom))) {
+			if (custom_changed(i)) {
 				char line[64];
 				colors_write(&custom[i], line, sizeof line);
 				config_store(themes[CUSTOM_LOOK + i].name, line);
-				changed = true;
 			}
 		for (int i = 0; i < NSETTINGS; i++)
-			if (setting_now(i) != before[i]) {
+			if (setting_now(i) != before[i])
 				config_store(settings[i].name, setting_value(i, setting_now(i)));
-				changed = true;
-			}
-		page = managing ? MANAGE : READY;
-		if (changed && packaged)
+		choices_done();
+		if (changed) {
 			tell_keyboard();
-		else if (changed)
-			work("--restart", page, "Saving\xe2\x80\xa6"); /* the keyboard reads them when it starts */
-		if (changed)
 			news = "Your settings are saved.";
+		}
 		break;
 	}
 	case KDE_PAGE:
@@ -674,6 +733,146 @@ static void act(int a)
 	case REMOVE_IT: work("--remove", GONE, "Removing\xe2\x80\xa6"); break;
 	}
 }
+
+/* ---------- D-pad, sticks and arrow keys ---------- */
+
+static void win_step(int dir)
+{
+	int dx = dir == BI_RIGHT ? 1 : dir == BI_LEFT ? -1 : 0, dy = dir == BI_DOWN ? 1 : dir == BI_UP ? -1 : 0;
+	dirty = true;
+	if (!steer) { /* the first press only shows where it is */
+		steer = true;
+		mx = my = -1;
+		return;
+	}
+	if (drawn != page)
+		return;
+	if (adjusting) {
+		if (chosen == SQUARE) {
+			sat = fmax(0, fmin(1, sat + dx * .02));
+			val = fmax(0, fmin(1, val - dy * .02));
+		} else {
+			hue = fmax(0, fmin(.9999, hue + dy * .01));
+		}
+		picked();
+		return;
+	}
+	struct widget *at = highlighted(), *to = NULL;
+	double best = 1e9;
+	for (int i = 0; at && i < nwidgets; i++) {
+		struct widget *w = &widgets[i];
+		double x = w->x + w->w / 2 - at->x - at->w / 2, y = w->y + w->h / 2 - at->y - at->h / 2;
+		double ahead = dx ? x * dx : y * dy;
+		double beside = dx ? fmax(w->y - at->y - at->h, at->y - w->y - w->h) : fmax(w->x - at->x - at->w, at->x - w->x - w->w);
+		if (w->act == PREVIEW || ahead <= 2 || (dx && beside >= 0))
+			continue;
+		double far = ahead + 3 * fmax(0, beside) + .2 * fabs(dx ? y : x);
+		if (far < best) {
+			best = far;
+			to = w;
+		}
+	}
+	if (to)
+		chosen = to->act;
+}
+static void win_dir(int dir)
+{
+	if (dir == step_dir)
+		return;
+	step_dir = dir;
+	step_due = now_ms() + NAV_DELAY;
+	if (dir)
+		win_step(dir);
+}
+static void win_choose(void)
+{
+	dirty = true;
+	if (!steer) {
+		steer = true;
+		mx = my = -1;
+	} else if (drawn == page && highlighted()) {
+		if (chosen == SQUARE || chosen == HUE)
+			adjusting = !adjusting;
+		else
+			act(chosen);
+	}
+}
+static void win_back(void)
+{
+	dirty = true;
+	if (adjusting) {
+		adjusting = false;
+		return;
+	}
+	switch (page) {
+	case BUSY: case FETCHED: break;
+	case EDITOR: act(DONE_IT); break;
+	case THEMES: case SETTINGS:
+		if (choices_changed()) { /* do not lose them: to "Save" */
+			steer = true;
+			mx = my = -1;
+			chosen = main_act;
+		} else {
+			act(KEEP);
+		}
+		break;
+	case WAYS: act(BACK); break;
+	case TROUBLE: act(main_act); break;
+	case INTRO: case REMOVE: act(managing ? TO_HOME : CLOSE_IT); break;
+	case UPDATE: act(home == UPDATE ? CLOSE_IT : TO_HOME); break;
+	case READY: case MANAGE: case GONE: act(CLOSE_IT); break;
+	}
+}
+static uint64_t pads_before;
+static void win_pads(void)
+{
+	uint64_t pressed = pads.buttons & ~pads_before;
+	int dir = 0;
+	pads_before = pads.buttons;
+	if (pad_kind != pads_kind)
+		dirty = true;
+	pad_kind = pads_kind; /* the button names in the preview */
+	for (int b = BI_UP; b <= BI_DOWN; b++)
+		if (pads.buttons & B(b))
+			dir = b;
+	if (!dir && fmax(fabs(pads.sx), fabs(pads.sy)) > .5)
+		dir = fabs(pads.sx) > fabs(pads.sy) ? (pads.sx > 0 ? BI_RIGHT : BI_LEFT) : (pads.sy > 0 ? BI_UP : BI_DOWN);
+	win_dir(dir);
+	if (pressed & B(BI_A))
+		win_choose();
+	else if (pressed & B(BI_B))
+		win_back();
+}
+/* Gamepads count while the window is in front. The Deck's own controls, and all of them while
+ * Steam runs, come as arrow keys, Enter and Esc. */
+static void win_gamepads(bool anew)
+{
+	static bool steam;
+	if (anew)
+		steam = win_active && find_steam();
+	if (pads_update(win_active && !steam ? PADS_SHARED : PADS_OFF)) {
+		pads_before = pads.buttons; /* held since before */
+		step_dir = 0;
+		if (pads_count() && pad_kind != pads_kind) {
+			pad_kind = pads_kind;
+			dirty = true;
+		}
+	}
+}
+static void wk_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *f)
+{ (void)d, (void)k, (void)s, (void)f; win_dir(0); }
+static void wk_key(void *d, struct wl_keyboard *k, uint32_t s, uint32_t t, uint32_t code, uint32_t down)
+{
+	(void)d, (void)k, (void)s, (void)t;
+	int dir = code == KEY_LEFT ? BI_LEFT : code == KEY_RIGHT ? BI_RIGHT : code == KEY_UP ? BI_UP : code == KEY_DOWN ? BI_DOWN : 0;
+	if (dir && (down || dir == step_dir))
+		win_dir(down ? dir : 0);
+	else if (down && (code == KEY_ENTER || code == KEY_KPENTER || code == KEY_SPACE))
+		win_choose();
+	else if (down && code == KEY_ESC)
+		win_back();
+}
+static const struct wl_keyboard_listener win_keys = {k_keymap, k_enter, wk_leave, wk_key, k_mods, k_repeat};
 
 /* ---------- Wayland ---------- */
 
@@ -728,7 +927,11 @@ static void xs_configure(void *d, struct xdg_surface *s, uint32_t serial)
 static const struct xdg_surface_listener xs_listener = {xs_configure};
 static void tl_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *states)
 {
-	(void)d, (void)t, (void)states;
+	(void)d, (void)t;
+	uint32_t *st;
+	win_active = false;
+	wl_array_for_each(st, states)
+		win_active |= *st == XDG_TOPLEVEL_STATE_ACTIVATED;
 	win_w = w > 0 ? w : WIN_W;
 	win_h = h > 0 ? h : WIN_H;
 }
@@ -751,6 +954,7 @@ static void moved(wl_fixed_t x, wl_fixed_t y)
 {
 	mx = (wl_fixed_to_double(x) - win_x) / win_zoom;
 	my = (wl_fixed_to_double(y) - win_y) / win_zoom;
+	steer = adjusting = false;
 	if (held == SQUARE || held == HUE)
 		pick(held);
 	dirty = true;
@@ -840,7 +1044,7 @@ static void ws_caps(void *d, struct wl_seat *s, uint32_t have)
 	if (have & WL_SEAT_CAPABILITY_TOUCH && !wl_tch)
 		wl_touch_add_listener(wl_tch = wl_seat_get_touch(s), &win_touch, NULL);
 	if (have & WL_SEAT_CAPABILITY_KEYBOARD && !wl_kbd) /* the labels of the user's language */
-		wl_keyboard_add_listener(wl_kbd = wl_seat_get_keyboard(s), &kbd_listener, NULL);
+		wl_keyboard_add_listener(wl_kbd = wl_seat_get_keyboard(s), &win_keys, NULL);
 }
 static void ws_name(void *d, struct wl_seat *s, const char *n) { (void)d, (void)s, (void)n; }
 static const struct wl_seat_listener win_seat = {ws_caps, ws_name};
@@ -868,7 +1072,7 @@ static void win_global(void *d, struct wl_registry *r, uint32_t name, const char
 static void win_global_gone(void *d, struct wl_registry *r, uint32_t name) { (void)d, (void)r, (void)name; }
 static const struct wl_registry_listener win_registry = {win_global, win_global_gone};
 
-/* mode: "" for a first install; "manage" when installed; "update" when another version is
+/* mode: "" for a first install; "choose" from the keyboard; "settings" when a package installed it; "manage" when installed; "update" when another version is
  * installed; "now" to go and install without asking, as that was done already. */
 static int window_main(const char *mode, const char *version)
 {
@@ -886,7 +1090,10 @@ static int window_main(const char *mode, const char *version)
 		updated = !had_config; /* suggest the introduction */
 		selected = picked_in_kde();
 	}
+	choosing = !strcmp(mode, "choose");
 	load_config();
+	if (choosing)
+		settings_begin();
 	look = look_of(themes[STEAM_LOOK].c); /* of the window itself, always the same */
 	add_steam_fonts();
 	xkb = xkb_context_new(0);
@@ -924,11 +1131,25 @@ static int window_main(const char *mode, const char *version)
 	while (win_end < 0) {
 		while (wl_display_prepare_read(display) != 0)
 			wl_display_dispatch_pending(display);
+		static bool was_active;
+		win_gamepads(win_active != was_active);
+		was_active = win_active;
+		int64_t now = now_ms();
+		if (step_dir && now >= step_due) {
+			step_due = now + (adjusting ? 40 : NAV_REPEAT);
+			win_step(step_dir);
+		}
 		win_draw();
 		wl_display_flush(display);
-		struct pollfd p[2] = {{wl_display_get_fd(display), POLLIN, 0}, {report_fd, POLLIN, 0}};
-		if (poll(p, 2, -1) < 0 && errno != EINTR)
+		struct pollfd p[2 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {report_fd, POLLIN, 0}};
+		pads_poll(p + 2);
+		if (poll(p, 2 + PAD_FDS, step_dir ? until(step_due, -1, now) : -1) < 0 && errno != EINTR)
 			break;
+		for (int i = 0; i < PAD_FDS; i++)
+			if (p[2 + i].revents) {
+				pads_read(win_pads);
+				break;
+			}
 		if (p[0].revents & POLLIN)
 			wl_display_read_events(display);
 		else

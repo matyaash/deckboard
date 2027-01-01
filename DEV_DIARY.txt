@@ -1157,3 +1157,23 @@ DECISIONS
   package is ready in packaging/aur; until then people can build it from there.
 - FOR EACH RELEASE: set pkgver and the checksum in packaging/aur/PKGBUILD and renew
   .SRCINFO, after the release is out (the checksum is of the published source).
+
+
+2027-01-01  v0.18.0  One place for the settings
+-----------------------------------------------
+- Shift + globe now closes the keyboard and opens the window with themes and settings. The
+  settings page on the keyboard is gone. User: it was hard to navigate, and everything was
+  there twice.
+- It opens straight at the themes, and Save or Keep closes it. It runs from the installed
+  copy, so it works without the AppImage file, and the same way from a package.
+- New: the window can be used with a gamepad (D-pad or left stick, A, B). Without that,
+  someone on a couch would open the settings and be stuck. Same rule as on the keyboard:
+  the first press only shows the highlight, pointing hides it.
+- B with unsaved choices goes to Save instead of closing. The old page saved at once, so
+  people may expect B to keep them.
+- The color square and bar: A to take hold, the D-pad changes the color, A or B lets go.
+- The Deck's own buttons, and all gamepads while Steam runs, arrive as arrow keys, Enter and
+  Esc, so the window understands these too. Ordinary gamepads are read directly, only while
+  the window is in front, and shared, so that Xbox + X still works.
+- Saving tells the running keyboard to read its settings again (SIGHUP) in all cases now,
+  not only for packages. A restart is no longer needed for that.
