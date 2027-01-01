@@ -62,6 +62,10 @@ def pad(down=(), up=(), lx=0):
 def tap(b): pad([b]); pad((), [b])
 def chord(): pad(["STEAM"]); pad(["X"]); pad((), ["X"]); pad((), ["STEAM"]); time.sleep(.3)
 pos = 0
+def drain(): # a real controller does not store what nobody reads
+    import select
+    time.sleep(.3)
+    while select.select([hid], [], [], 0)[0]: os.read(hid, 65536)
 def unheard_chord(): # a real controller does not store what nobody reads
     chord(); os.read(hid, 65536)
 def keys():
@@ -282,11 +286,11 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     if "--steam" in sys.argv:
         height = lambda: int(open(P("app.log")).read().split("HEIGHT")[-1].split()[0])
         touch(1000, 400); touch(300, 130); low = height()
-        open(P("steam"), "w").close(); time.sleep(.6); check("Steam starts: it stays, without the controls", (drawn(), grabbed()), (True, False))
-        chord(); check("STEAM+X closes it for Steam's keyboard", drawn(), False)
+        open(P("steam"), "w").close(); time.sleep(.6); check("Steam starts: it closes and lets go of the controls", (drawn(), grabbed()), (False, False))
+        chord(); check("side by side: STEAM+X is Steam's", drawn(), False); drain()
         touch(300, 130); check("Steam running: a tap opens it, windows make room", (drawn(), grabbed(), height()), (True, False, low))
         clicks = lambda: open(P("app.log")).read().count("CLICK")
-        sent = lambda: open(P("reports")).read().split(); n = len(sent()); ev("m 1000 250"); c = clicks()
+        sent = lambda: open(P("reports")).read().split(); n = len(sent()); ev("m 1000 250"); c = clicks(); time.sleep(.4)
         pad(["LTOUCH"], lx=-.5); ev("m 1000 300", "c"); pad(["LCLICK"]); pad((), ["LCLICK"]); time.sleep(.3)
         check("a trackpad types next to Steam", len(keys()), 1); check("Steam's own click does not get through", clicks() - c, 0)
         check("only vibration is sent", {r[:2] for r in sent()[n:]}, {"8f"})
@@ -309,7 +313,7 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         pad((), ["LTOUCH"]); time.sleep(.9); to_corner(); check("without a thumb the corner works", corners() > 0); mon.kill()
         ev("m 1000 280"); time.sleep(.3); c = clicks(); pad(["LTOUCH"], lx=-.5)
         pad((), ["LTOUCH"]); time.sleep(.6); ev("m 1000 310", "c"); time.sleep(.3); check("without a thumb a click does", clicks() - c, 1); check("and it stays open", drawn())
-        chord(); check("closed again", drawn(), False); os.read(hid, 65536)
+        chord(); check("closed again", drawn(), False); drain()
         # Steam's keyboard: typing on it by touch makes KDE ask for ours after every letter
         def x11(): # Steam's keyboard is an X11 window. KWin starts X11 when the first one comes.
             n = next(f for f in glob.glob("/tmp/.X*-lock") if open(f).read().strip() == str(kwin.pid))
@@ -326,14 +330,14 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
             touch(300, 130); check("the next tap does", drawn())
             skb = steam_opens(); check("Steam's opens: ours goes", until(lambda: open(P("thumbdeck.state")).read().startswith("hidden")))
             skb.terminate(); skb.wait(); time.sleep(.5)
-        # all controls: a stand-in for Steam's own tool writes down what it is told
+        # Thumbdeck only: a stand-in for Steam's own tool writes down what it is told
         tool = P(".steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"); os.makedirs(os.path.dirname(tool))
         open(tool, "w").write(f'#!/bin/sh\nprintf "%s " "${{1##*/}}" >>"{P("told")}"\n[ "$1" != steam://close/keyboard ] || [ -e "{P("stuck")}" ] || {{ sleep .2; kill $(cat "{P("skb")}"); }}\n'); os.chmod(tool, 0o755)
         told = lambda: open(P("told")).read().split() if os.path.exists(P("told")) else []
         conf = P(".config/thumbdeck/config"); before = open(conf).read()
         open(conf, "w").write(re.sub(r"(?m)^with_steam.*$", "", before) + "\nwith_steam = 3\n"); os.kill(pid(), signal.SIGHUP); time.sleep(.8)
         if drawn(): tap("B"); time.sleep(.6)
-        n = len(told()); keys(); chord(); time.sleep(.5); check("all controls: STEAM+X opens ours and Steam is told", (drawn(), told()[n:]), (True, ["769"]))
+        n = len(told()); keys(); chord(); time.sleep(.5); check("Thumbdeck only: STEAM+X opens ours and Steam is told", (drawn(), told()[n:]), (True, ["769"]))
         tap("A"); tap("A"); check("the buttons type", keys(), [34]); shot("kde-steam-all")
         tap("B"); time.sleep(.6); check("B closes it and Steam gets its own back", (drawn(), told()[n:]), (False, ["769", "413080", "0"]))
         def comes():

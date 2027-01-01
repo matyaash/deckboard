@@ -156,7 +156,7 @@ install)
 	take_over
 	[ -e "$conf" ] || { mkdir -p "$(dirname "$conf")"; cp "$here/config.example" "$conf"; }
 	# 0.6.0 to 0.8.1 wrote "with_steam = 1" here by themselves. Once only: the comment changes too.
-	sed -i '/^# .*0 = step aside completely/{N;s/^.*\nwith_steam = 1$/# 2 = only touch or mouse, 0 = off, the default since 0.9.0\nwith_steam = 0/}' "$conf"
+	sed -i '/^# .*0 = step aside completely/{N;s/^.*\nwith_steam = 1$/# 0 = Steam only, the default since 0.9.0\nwith_steam = 0/}' "$conf"
 	write "$menu" <<EOF
 [Desktop Entry]
 Type=Application

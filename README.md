@@ -65,8 +65,8 @@ smiley, globe, Paste and Tab. The [manual](docs/manual.md) has the rest.
 ## Good to know
 
 - **KDE Plasma only.** Other desktops are not tested. There is no X11 version.
-- **While Steam runs, it steps aside** and STEAM + X opens Steam's own keyboard. To use Thumbdeck there too, pick
-  "All controls" under ["Use with Steam"](docs/manual.md#together-with-steam-experimental) in the settings (experimental).
+- **While Steam runs, it steps aside** and STEAM + X opens Steam's own keyboard. In the settings you can have
+  [both side by side, or only Thumbdeck](docs/manual.md#together-with-steam-experimental) (experimental).
 - **Steam Deck games without Steam:** while it waits in the background, games started without Steam do not see the Deck's
   own controls. [How to change that](docs/manual.md#differences-from-steams-keyboard). Other gamepads are not affected.
 - **Chinese, Japanese and Korean** need a separate program such as Fcitx.

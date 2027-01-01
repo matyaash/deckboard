@@ -26,14 +26,9 @@ sticks = 1
 stick_rest = 2
 # 1 = back buttons: L4 Ctrl, R4 Alt, L5 Meta, R5 Esc (Steam's keyboard has none of these)
 grips = 1
-# Experimental: use Thumbdeck while Steam runs. 0 = off, use Steam's own keyboard (STEAM + X)
-# 1 = type with both trackpads (Steam keeps the buttons), touch or mouse
-# 2 = only touch or mouse
-# 3 = all controls: while Thumbdeck is open, Steam is told to use a layout that does nothing on the
-#     desktop, and gets its own back afterwards. X or STEAM + X opens Thumbdeck. Not while a Steam game runs
+# Experimental: which keyboard while Steam runs? In games started by Steam it is always Steam's.
+# 0 = Steam only; 1 = side by side: X and STEAM + X open Steam's, a text field opens Thumbdeck;
+# 3 = Thumbdeck only. While Thumbdeck is open, Steam is told to use a layout that does nothing
 with_steam = 0
-# With with_steam = 1: 1 = the back buttons work too. First switch off "Enable Back Grip
-# Buttons" in Steam (Settings > Controller > Desktop Layout), or they do both.
-steam_grips = 0
 # 1 = cover the taskbar, 0 = sit above it
 cover_panel = 0

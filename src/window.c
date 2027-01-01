@@ -52,10 +52,8 @@ static pid_t worker;
 static enum page after_work;
 
 static const char *const explain[NSETTINGS] = {
-	[REST] = "Gamepads: how long a stick you let go stays on the middle key, ready to type with its trigger.",
-	[VIBRATION] = "How strongly the Deck's trackpads answer. Pick one to feel it.",
-	[WITH_STEAM] = "Off: Steam's own keyboard while Steam runs. The others open Thumbdeck when you tap a text field.",
-	[SIZE] = "Compact leaves more room for your windows. Standard is as large as Steam's keyboard.",
+	[REST] = "Gamepads: for this long after you let go of a stick, its trigger still types. Then it is Shift or Enter again.",
+	[WITH_STEAM] = "Which keyboard opens while Steam runs. In games started by Steam it is always Steam's.",
 };
 
 /* Text over several lines; returns the height. */
@@ -295,7 +293,7 @@ static void draw_themes(cairo_t *c)
 static void choices_end(cairo_t *c, bool more)
 {
 	button_at(c, had_config ? "Keep my settings" : "Keep defaults", WIN_W - EDGE - 340, ASIDE_Y, 190, KEEP, false);
-	button_at(c, more ? "Next" : for_steam && cfg.with_steam ? "Save and open" : "Save", WIN_W - EDGE - 140, ASIDE_Y, 140, more ? TAB_SETTINGS : SAVE, true);
+	button_at(c, more ? "Next" : for_steam && !stay_away() ? "Save and open" : "Save", WIN_W - EDGE - 140, ASIDE_Y, 140, more ? TAB_SETTINGS : SAVE, true);
 }
 
 static void draw_settings(cairo_t *c)
@@ -307,18 +305,18 @@ static void draw_settings(cairo_t *c)
 	if (for_steam || steam) { /* what to expect next to Steam */
 		static const char *const note[][2] = {
 			{"Steam is running, so Thumbdeck stays closed",
-			 "Press STEAM + X for Steam's own keyboard. Or choose below how to use Thumbdeck with Steam: it opens when you save."},
-			{"While Steam runs: touch and mouse only",
-			 "Steam keeps the controller, so tap the keys, or click them with the mouse pointer. X or STEAM + X opens Steam's own "
-			 "keyboard. Close Steam to use everything Thumbdeck can do."},
-			{"While Steam runs: trackpads, touch and mouse",
-			 "The Deck's trackpads type: click them, or pull L2 or R2. Steam keeps all other buttons, and gamepads do not type. "
-			 "X or STEAM + X opens Steam's own keyboard. Close Steam to use everything."},
-			{"While Steam runs: all controls",
-			 "While Thumbdeck is open, Steam gets a layout that does nothing on the desktop, and its own back when you close it. "
-			 "X or STEAM + X opens Thumbdeck. While a Steam game runs, only the trackpads, touch and mouse work."},
+			 "Press STEAM + X for Steam's own keyboard. Or choose below how to use Thumbdeck with Steam: it opens when you save."},
+			{"While Steam runs: side by side",
+			 "X or STEAM + X opens Steam's own keyboard. A tap on a text field, or the app menu, opens Thumbdeck, with all "
+			 "its controls. Games started by Steam only get Steam's."},
+			{"While Steam runs: Thumbdeck only",
+			 "X, STEAM + X and a tap on a text field all open Thumbdeck, with all its controls. Games started by Steam keep "
+			 "theirs: there STEAM + X opens Steam's keyboard."},
+			{"A Steam game is running, so Thumbdeck stays closed",
+			 "The game keeps its controls, and STEAM + X opens Steam's own keyboard. Thumbdeck is back after the game."},
 		};
-		card(c, EDGE, 62, INNER, 94, note[steam][0], note[steam][1]);
+		int n = for_steam && steam_game ? 3 : steam;
+		card(c, EDGE, 62, INNER, 94, note[n][0], note[n][1]);
 		color(c, COL_ACCENT, 1);
 		cairo_rectangle(c, EDGE, 68, 4, 82);
 		cairo_fill(c);
@@ -336,7 +334,8 @@ static void draw_settings(cairo_t *c)
 		while (settings[s].choice[n])
 			n++;
 		color(c, COL_TEXT, .7);
-		text(c, explain[s], 12.5, PANGO_WEIGHT_NORMAL, x, WIN_W - EDGE - x, 0, y - 11);
+		if (explain[s]) /* the others speak for themselves */
+			text(c, explain[s], 12.5, PANGO_WEIGHT_NORMAL, x, WIN_W - EDGE - x, 0, y - 11);
 		color(c, COL_TEXT, 1);
 		text(c, settings[s].title, 15, PANGO_WEIGHT_NORMAL, EDGE, 250, 0, y + 16);
 		double w = (WIN_W - EDGE - x + 3) / n;

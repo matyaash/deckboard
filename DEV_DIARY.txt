@@ -1352,3 +1352,28 @@ DECISIONS
 - Experimental, as an update of Steam may change the command that this needs.
 - For everybody: while R5 is held, the Tab key shows a lit "Esc". It looked dead before.
 - The trials 0.18.90 and 0.18.91 were never released.
+
+
+2027-01-01  v0.20.0  Steam or Thumbdeck: three clear choices
+------------------------------------------------------------
+- User's idea: now that all controls work next to Steam, "Trackpads" and "Touch, mouse" have
+  no purpose. Thumbdeck always works the same, and the setting only says what opens it:
+  - Steam only: Thumbdeck stays closed while Steam runs. Still the default.
+  - Side by side: X and STEAM + X open Steam's keyboard, a text field or the app menu opens
+    Thumbdeck.
+  - Thumbdeck only: all of them open Thumbdeck.
+- In games started by Steam the only keyboard is Steam's, with every choice. The app menu then
+  says so.
+- Who had "Touch, mouse" or "Trackpads" gets "Side by side", "All controls" becomes
+  "Thumbdeck only". In the config file that is with_steam = 0, 1 or 3. 2 was dropped and
+  counts as 1.
+- Steam starting closes Thumbdeck, always. STEAM + X closes it too while it is open, also side
+  by side; the next STEAM + X is Steam's again.
+- Gone with it: typing with only the trackpads next to Steam, and the option steam_grips.
+  What stays: the remembered click force, as Steam makes the pads firmer, and blocking the
+  mouse, as Steam may move it.
+- Settings window: no explanations above Size and Vibration, they speak for themselves. "Sticks
+  rest in the middle" is now "Stick cursor stays for", with a clearer explanation.
+- Tests: one test starts a pretend Steam game, and Thumbdeck looks for those on the whole
+  computer. So a test running at the same time saw its keyboard close now and then. Each test
+  now has its own name for the game.
