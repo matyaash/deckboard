@@ -600,7 +600,7 @@ def test_desktop_row():
     env["PATH"] = P("bin") + ":" + os.environ["PATH"]; env["THUMBDECK_TEST_WINDOW"] = P("window")
     emoji = lambda: (time.sleep(.3), len(open(P("emoji")).read().split()) if os.path.exists(P("emoji")) else 0)[1]
     gone = lambda: not os.path.exists(P("window")) # only our own: another test may have one open
-    CTRL, SUPER, ALT, GLOBE, LEFT_KEY, RIGHT_KEY, FN = 46, 135, 224, 320, 911, 1015, 1120
+    CTRL, SUPER, ALT, GLOBE, LEFT_KEY, RIGHT_KEY, FN = 51, 162, 269, 368, 911, 1015, 1120
     def lp(x, row, hold=0, to=None):
         d.left(*L(x, ROW[row])); d.down("LCLICK"); time.sleep(hold)
         if to: d.left(*L(to, ROW[row])); time.sleep(.1); d.shot("desktop-globe")
@@ -624,9 +624,9 @@ def test_desktop_row():
     for _ in range(4): d.tap("RIGHT")
     d.down("A"); time.sleep(.1); d.up("A"); check("desktop row: the D-pad walks over all of it, to the space bar", d.keys(), "Space")
     d.tap("LEFT"); d.down("A"); time.sleep(.6); d.up("A"); check("desktop row: and holds the globe too", (d.keys(), emoji()), ("", 2))
-    lp(GLOBE, 4, .6, 430); d.wait(lambda: os.path.exists(P("window")) and len(open(P("window")).read().splitlines()) > 2); check("desktop row: slid to the cogwheel it is the settings", (d.keys(), emoji(), gone()), ("", 2, False))
+    lp(GLOBE, 4, .6, 480); d.wait(lambda: os.path.exists(P("window")) and len(open(P("window")).read().splitlines()) > 2); check("desktop row: slid to the cogwheel it is the settings", (d.keys(), emoji(), gone()), ("", 2, False))
     d.close()
-    d = Desk(config="bottom_row = desktop\nsize = standard\n", layout="cz"); d.chord(); d.shot("desktop-standard"); d.close()
+    d = Desk(config="bottom_row = desktop\nsize = standard\n", layout="cz"); d.chord(); d.down("L5"); d.shot("desktop-standard"); d.up("L5"); d.close()
     d = Desk(config="bottom_row = desktop\n", layout="us"); d.chord(); d.keys()
     for _ in range(2): d.tap("DOWN")
     for _ in range(14): d.tap("LEFT")

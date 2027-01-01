@@ -1387,6 +1387,8 @@ and Paste swapped (press = Fn, Shift = Paste). These modifiers act when pressed,
 press: on for the next key, locked, off, or for as long as they are held.
   - Holding the globe offers emoji (right above it, so hold and let go is enough) and the settings
     (slide right). Shift + globe still opens the settings in both rows.
+  - Their names and the L4, L5, R4 badges look as on Caps (user). The widths follow the names, or
+    "Super" and its badge would touch in the standard size.
   - Both rows are in one key table; shown() leaves out the keys of the other one.
 Both tabs of the window have the same preview now. The note about Steam lies over its top half
 instead of shrinking it, so that the keyboard does not move when changing tabs.

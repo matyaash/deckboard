@@ -92,7 +92,7 @@ static struct key keys[] = {
 	C(KEY_K), C(KEY_L), C(KEY_SEMICOLON), C(KEY_APOSTROPHE), {ENTER, KEY_ENTER, 11.7},
 	{SHIFT_L, 0, 14}, C(KEY_102ND), C(KEY_Z), C(KEY_X), C(KEY_C), C(KEY_V), C(KEY_B), C(KEY_N), C(KEY_M),
 	C(KEY_COMMA), C(KEY_DOT), C(KEY_SLASH), C(KEY_RO), {SHIFT_R, 0, 14},
-	{EMOJI, 0, 8.2}, {MODIFIER, KEY_LEFTCTRL, 7}, {MODIFIER, KEY_LEFTMETA, 7}, {MODIFIER, KEY_LEFTALT, 7}, {GLOBE, 0, 8.2}, {SPACE, KEY_SPACE}, {ALTGR, 0, 8.2},
+	{EMOJI, 0, 8.2}, {MODIFIER, KEY_LEFTCTRL, 8}, {MODIFIER, KEY_LEFTMETA, 9.4}, {MODIFIER, KEY_LEFTALT, 7.4}, {GLOBE, 0, 8.2}, {SPACE, KEY_SPACE}, {ALTGR, 0, 8.2},
 	{ARROW_LEFT, KEY_LEFT, 8.2}, {ARROW_RIGHT, KEY_RIGHT, 8.2}, {PASTE, 0, 8.2},
 	{CLOSE, 0, 8.2},
 };
@@ -1953,7 +1953,8 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
 	double z = 1 / zoom(); /* our small hints stay small, to leave Steam's labels their room */
 	double hint = y + h - 8 * z, hint_w = w - 4 * z;
-	if (back && cfg.grips && pad_kind == KIND_DECK && !(k->type == PASTE && is_fn())) {
+	bool has_back = back && cfg.grips && pad_kind == KIND_DECK;
+	if (has_back && k->type != MODIFIER && !(k->type == PASTE && is_fn())) {
 		color(c, tog || hot ? fg : glyph, 1);
 		rounded(c, x + w - 18 * z, hint - 5.5 * z, 15 * z, 11 * z, 3 * z);
 		cairo_fill(c);
@@ -1962,11 +1963,11 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		hint_w = w - 21 * z;
 	}
 	color(c, fg, 1);
-	if (esc || (m >= 0 && (is_mod(k) || grip_on))) {
+	if (k->type != MODIFIER && (esc || (m >= 0 && (is_mod(k) || grip_on)))) {
 		text(c, esc ? "Esc" : mod_name[m], 12, weight, x, w, .5, cy);
 		return;
 	}
-	if ((m >= 0 && !(k->type == PASTE && is_fn())) || (k->type == TAB && !fn)) { /* when held */
+	if ((m >= 0 && k->type != MODIFIER && !(k->type == PASTE && is_fn())) || (k->type == TAB && !fn)) { /* when held */
 		color(c, fg, look.faint);
 		text(c, m >= 0 ? mod_name[m] : "Esc", 9 * z, weight, x, hint_w, 1, hint);
 		color(c, fg, 1);
@@ -2044,7 +2045,10 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	case EMOJI:
 		icon_emoji(c, cx, cy);
 		break;
-	case MODIFIER: /* drawn above */
+	case MODIFIER:
+		text(c, mod_name[m], 12, weight, x + 8, w - 16, 0, low);
+		if (has_back)
+			badge(c, back, x + w - 29, bl, tog || hot ? fg : glyph, bg);
 		break;
 	case GLOBE:
 		if (shift) {
