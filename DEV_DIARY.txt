@@ -909,3 +909,16 @@ DECISIONS
 - This changes 0.10.2: after a stick's rest, A no longer repeats the last letter at once; it
   first shows it.
 - Moving the keyboard or changing its size keeps the highlight where it is.
+
+
+2027-01-01  The keyboard opens with KDE's Overview (kept)
+----------------------------------------------------------
+- From the user: with the keyboard hidden, the top left corner brings it up. Keep it if that
+  is KDE's behaviour, change it if it is our design.
+- It is KDE's. The corner opens the Overview, which puts the cursor into its search field.
+  Deckboard only draws itself when KWin reports the virtual keyboard as visible.
+- Why even for a trackpad: for apps KWin opens the keyboard only after a finger or pen. The
+  Overview is part of KWin, and a request from inside KWin (InputMethod::show() in
+  inputmethod.cpp, 6.7.3) skips that rule.
+- From reading the source. Not reproduced: the Overview needs a graphics card, which the
+  test machine lacks. Plasma Keyboard should behave the same; only a Deck can show it.
