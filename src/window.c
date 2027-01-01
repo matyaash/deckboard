@@ -7,9 +7,11 @@
 enum { WIN_W = 960, WIN_H = 650, EDGE = 24, INNER = WIN_W - 2 * EDGE, ASIDE_Y = WIN_H - 58 };
 /* How it ended, for appimage.sh. Anything else means that the window could not be shown. */
 enum { END_CLOSED = 0, END_REPLACED = 12 /* a newer AppImage is in place: run that */, END_NO_WINDOW = 3 };
-enum page { INTRO, WAYS, BUSY, TROUBLE, SETTINGS, READY, MANAGE, UPDATE, REMOVE, GONE, FETCHED, THEMES } page;
+enum page { INTRO, WAYS, BUSY, TROUBLE, SETTINGS, READY, MANAGE, UPDATE, REMOVE, GONE, FETCHED, THEMES, EDITOR } page;
 enum act { NONE, NEXT, BACK, CLOSE_IT, INSTALL, SAVE, KEEP, KDE_PAGE, LOOK, TO_REMOVE, TO_SETTINGS, TO_INTRO, TO_HOME,
-	   UPDATE_IT, REMOVE_IT, TAB_THEMES, TAB_SETTINGS, HAND = 40 /* both, left, right */, CARD = 50, CHOICE = 100 };
+	   UPDATE_IT, REMOVE_IT, TAB_THEMES, TAB_SETTINGS, HAND = 40 /* both, left, right */, CARD = 50,
+	   EDIT = 64, SWATCH = 70, TWO_COLORS = 80, ALL_COLORS, BASE_BACK, BASE_ON, UNDO, COPY_COLOR, COPY_THEME, PASTE_IT,
+	   SQUARE, HUE, PREVIEW, DONE_IT, CHOICE = 100 };
 
 static struct wl_surface *win;
 static struct xdg_wm_base *wm_base;
@@ -29,7 +31,9 @@ static char have[32], offer[32];	/* the version installed, and the one to change
 static bool updated;		/* just now */
 static bool offer_here;		/* it is this file, so nothing to download */
 static const char *doing = "", *news = "";
-static int before[NSETTINGS], about;	/* the settings as they were; the one explained */
+static int before[NSETTINGS];	/* the settings as they were */
+static struct colors custom_before[NCUSTOM];
+static bool made_before[NCUSTOM];
 static char report[4096];
 static int report_fd = -1;
 static size_t report_len;
@@ -37,9 +41,9 @@ static pid_t worker;
 static enum page after_work;
 
 static const char *const explain[NSETTINGS] = {
-	[REST] = "Gamepads: how long a stick you let go stays on the key in the middle, ready to type with the trigger.",
+	[REST] = "Gamepads: how long a stick you let go stays on the middle key, ready to type with its trigger.",
 	[VIBRATION] = "How strongly the Deck's trackpads answer. Pick one to feel it.",
-	[WITH_STEAM] = "Off: while Steam runs you get Steam's keyboard. The others also open Deckboard when you tap a text field.",
+	[WITH_STEAM] = "Off: Steam's own keyboard while Steam runs. The others open Deckboard when you tap a text field.",
 	[SIZE] = "Compact leaves more room for your windows. Standard is as large as Steam's keyboard.",
 };
 
@@ -82,6 +86,7 @@ static void button_at(cairo_t *c, const char *s, double x, double y, double w, i
 	text(c, s, 15, main ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, w, .5, y + 19);
 }
 
+static double preview_x, preview_y; /* the pointer, on the keyboard in the preview */
 /* The bottom half of a desktop with the keyboard on it, drawn as the keyboard draws itself. */
 static void preview(cairo_t *c, double y, double h)
 {
@@ -99,6 +104,8 @@ static void preview(cairo_t *c, double y, double h)
 	cairo_scale(c, s * zoom(), s * zoom());
 	panel_x = 0;
 	panel_w = PANEL_MAX_W / zoom();
+	preview_x = (mx - EDGE) / (s * zoom());
+	preview_y = (my - (y + h - panel_h() * s)) / (s * zoom());
 	layout();
 	cairo_rectangle(c, 0, 0, panel_w, PANEL_H);
 	cairo_clip(c);
@@ -110,7 +117,7 @@ static void preview(cairo_t *c, double y, double h)
 				slots[S_LEFT + i] = (struct slot){.active = true, .hover = &keys[n],
 					.x = keys[n].x + keys[n].width / 2, .y = keys[n].y + CAP_H / 2.};
 	int was = caps;
-	caps = page == THEMES ? 2 : 0; /* for a look at the accent */
+	caps = page == THEMES || page == EDITOR ? 2 : 0; /* for a look at the accent */
 	draw(c);
 	caps = was;
 	cairo_restore(c);
@@ -202,20 +209,27 @@ static void draw_themes(cairo_t *c)
 		color(c, on ? look.on_accent : COL_TEXT, 1);
 		text(c, hands[i], 14, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, 121, .5, 342);
 	}
-	enum { ACROSS = 5, GAP = 10 };
+	enum { ACROSS = 6, GAP = 8 };
 	double w = (INNER - (ACROSS - 1) * GAP) / (double)ACROSS, h = 101;
 	bool two = cfg.theme[0] != cfg.theme[1];
 	for (int i = 0; i < NTHEMES; i++) {
 		double x = EDGE + i % ACROSS * (w + GAP), y = 366 + i / ACROSS * (h + 8);
 		bool l = cfg.theme[0] == i, r = cfg.theme[1] == i, on = (l && hand != 2) || (r && hand != 1);
-		bool hot = widget(x, y, w, h, CARD + i);
+		int own = i - CUSTOM_LOOK;
+		bool made = own >= 0 && custom_made[own], edit = made && widget(x + w - 56, y + 76, 50, 22, EDIT + own);
+		bool hot = widget(x, y, w, h, own >= 0 && !made ? EDIT + own : CARD + i);
 		color(c, hot ? look.hover : COL_KEY, 1);
 		rounded(c, x + 1, y + 1, w - 2, h - 2, 6);
 		cairo_fill_preserve(c);
 		color(c, on ? COL_ACCENT : look.hover, 1);
 		cairo_set_line_width(c, on ? 2.5 : 1);
 		cairo_stroke(c);
-		tiny(c, i == SYSTEM_LOOK ? system_now : themes[i].c, x + 9, y + 9, w - 18, 48);
+		if (own < 0 || made) {
+			tiny(c, i == SYSTEM_LOOK ? system_now : theme_colors(i), x + 9, y + 9, w - 18, 48);
+		} else {
+			color(c, COL_TEXT, .6);
+			text(c, "+", 34, PANGO_WEIGHT_NORMAL, x, w, .5, y + 33);
+		}
 		color(c, COL_TEXT, 1);
 		text(c, themes[i].title, 14, PANGO_WEIGHT_BOLD, x + 10, w - 20, 0, y + 70);
 		if (two && (l || r)) {
@@ -223,7 +237,14 @@ static void draw_themes(cairo_t *c)
 			text(c, l ? "Left" : "Right", 12, PANGO_WEIGHT_BOLD, x + 10, w - 20, 1, y + 70);
 		}
 		color(c, COL_TEXT, .75);
-		text(c, themes[i].about, 11.5, PANGO_WEIGHT_NORMAL, x + 10, w - 20, 0, y + 87);
+		text(c, made ? "Your own" : themes[i].about, 11.5, PANGO_WEIGHT_NORMAL, x + 10, w - 20, 0, y + 87);
+		if (made) {
+			color(c, edit ? COL_ACCENT : look.hover, 1);
+			rounded(c, x + w - 56, y + 77, 48, 19, 4);
+			cairo_fill(c);
+			color(c, edit ? look.on_accent : COL_TEXT, 1);
+			text(c, "Edit", 12, PANGO_WEIGHT_NORMAL, x + w - 56, 48, .5, y + 86.5);
+		}
 	}
 }
 
@@ -242,11 +263,13 @@ static void draw_settings(cairo_t *c)
 	preview(c, 62, 268);
 	for (int r = 0; r < (int)(sizeof order / sizeof *order); r++) {
 		enum setting s = order[r];
-		double y = 350 + r * 46, x = EDGE + 250;
+		double y = 361 + r * 60, x = EDGE + 250;
 		int n = 0;
 		while (settings[s].choice[n])
 			n++;
-		color(c, COL_TEXT, s == (enum setting)about ? 1 : .75);
+		color(c, COL_TEXT, .7);
+		text(c, explain[s], 12.5, PANGO_WEIGHT_NORMAL, x, WIN_W - EDGE - x, 0, y - 11);
+		color(c, COL_TEXT, 1);
 		text(c, settings[s].title, 15, PANGO_WEIGHT_NORMAL, EDGE, 250, 0, y + 16);
 		double w = (WIN_W - EDGE - x + 3) / n;
 		for (int i = 0; i < n; i++) {
@@ -259,9 +282,10 @@ static void draw_settings(cairo_t *c)
 			     x + i * w, w - 3, .5, y + 16.5);
 		}
 	}
-	para(c, explain[about], 13, EDGE, ASIDE_Y + 1, 500, .7);
 	choices_end(c, false);
 }
+
+#include "editor.c"
 
 static void draw_window(cairo_t *c)
 {
@@ -324,6 +348,9 @@ static void draw_window(cairo_t *c)
 	case THEMES:
 		draw_themes(c);
 		choices_end(c, !managing); /* the first time, show that there is more */
+		break;
+	case EDITOR:
+		draw_editor(c);
 		break;
 	case READY:
 		heading(c, selected ? "Deckboard is ready" : "One last step");
@@ -486,7 +513,8 @@ static void settings_begin(void)
 	load_config();
 	for (int i = 0; i < NSETTINGS; i++)
 		before[i] = setting_now(i);
-	about = SIZE;
+	memcpy(custom_before, custom, sizeof custom);
+	memcpy(made_before, custom_made, sizeof custom_made);
 	system_now = system_colors();
 	hand = cfg.theme[0] != cfg.theme[1];
 	page = THEMES;
@@ -507,10 +535,13 @@ static void act(int a)
 	dirty = true;
 	if (a >= CHOICE) {
 		int s = (a - CHOICE) / 16;
-		about = s;
 		setting_set(s, (a - CHOICE) % 16);
 		if (s == VIBRATION)
 			feel_vibration();
+		return;
+	}
+	if (a >= EDIT) {
+		editor_act(a);
 		return;
 	}
 	if (a >= CARD) {
@@ -533,12 +564,21 @@ static void act(int a)
 	case TAB_SETTINGS: page = SETTINGS; break;
 	case TO_HOME: page = home; break;
 	case KEEP:
+		memcpy(custom, custom_before, sizeof custom);
+		memcpy(custom_made, made_before, sizeof custom_made);
 		for (int i = 0; i < NSETTINGS; i++)
 			setting_set(i, before[i]);
 		page = managing ? MANAGE : READY;
 		break;
 	case SAVE: {
 		bool changed = false;
+		for (int i = 0; i < NCUSTOM; i++)
+			if (custom_made[i] && (!made_before[i] || memcmp(&custom[i], &custom_before[i], sizeof *custom))) {
+				char line[64];
+				colors_write(&custom[i], line, sizeof line);
+				config_store(themes[CUSTOM_LOOK + i].name, line);
+				changed = true;
+			}
 		for (int i = 0; i < NSETTINGS; i++)
 			if (setting_now(i) != before[i]) {
 				config_store(settings[i].name, setting_value(i, setting_now(i)));
@@ -647,15 +687,20 @@ static void moved(wl_fixed_t x, wl_fixed_t y)
 {
 	mx = (wl_fixed_to_double(x) - win_x) / win_zoom;
 	my = (wl_fixed_to_double(y) - win_y) / win_zoom;
+	if (held == SQUARE || held == HUE)
+		pick(held);
 	dirty = true;
 }
 static void pressed(bool down)
 {
 	int a = under();
-	if (down)
+	if (down) {
 		held = a;
-	else if (a && a == held)
+		if (a == SQUARE || a == HUE)
+			pick(a);
+	} else if (a && a == held) {
 		act(a);
+	}
 	if (!down)
 		held = NONE;
 	dirty = true;

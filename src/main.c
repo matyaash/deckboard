@@ -675,7 +675,10 @@ static void type_key(struct key *k)
 		setting_choose(k->code / 16, k->code % 16);
 		return;
 	case STEP: {
-		int hand = k->code / 2, n = (cfg.theme[hand == 2] + (k->code % 2 ? 1 : NTHEMES - 1)) % NTHEMES;
+		int hand = k->code / 2, n = cfg.theme[hand == 2];
+		do /* past the custom themes that nobody made yet */
+			n = (n + (k->code % 2 ? 1 : NTHEMES - 1)) % NTHEMES;
+		while (n >= CUSTOM_LOOK && !custom_made[n - CUSTOM_LOOK]);
 		if (hand != 2)
 			setting_choose(THEME_LEFT, n);
 		if (hand != 1)
@@ -750,7 +753,7 @@ static void config_store(const char *name, const char *value)
 	FILE *in = fopen(config_path(), "r"), *out = fopen(tmp, "w");
 	bool done = false, newline = true;
 	while (in && out && fgets(line, sizeof line, in)) {
-		if (newline && *line != '#' && sscanf(line, " %63[a-z_] =", have) == 1 && !strcmp(have, name)) {
+		if (newline && *line != '#' && sscanf(line, " %63[a-z0-9_] =", have) == 1 && !strcmp(have, name)) {
 			if (!done)
 				fprintf(out, "%s = %s\n", name, value);
 			done = true;
@@ -3181,12 +3184,8 @@ static void load_config(void)
 {
 	char line[256], name[64], val[64];
 	FILE *f = fopen(config_path(), "r");
-	for (int i = 0; i < 2; i++)
-		theme_use(i, cfg.theme[i]);
-	if (!f)
-		return;
-	while (fgets(line, sizeof line, f)) {
-		if (*line == '#' || sscanf(line, " %63[a-z_] = %63s", name, val) != 2)
+	while (f && fgets(line, sizeof line, f)) {
+		if (*line == '#' || sscanf(line, " %63[a-z0-9_] = %63s", name, val) != 2)
 			continue;
 		if (!strcmp(name, "pad_scale")) {
 			double v = strtod(val, NULL);
@@ -3203,11 +3202,15 @@ static void load_config(void)
 			cfg.grips = atoi(val);
 		else if (!strcmp(name, "size"))
 			cfg.standard = !strcmp(val, "standard");
-		else if (!strncmp(name, "theme", 5)) { /* theme, theme_left, theme_right */
+		else if (!strcmp(name, "custom_1") || !strcmp(name, "custom_2")) {
+			int i = name[7] - '1';
+			if (colors_read(val, &custom[i]))
+				custom_made[i] = true;
+		} else if (!strncmp(name, "theme", 5)) { /* theme, theme_left, theme_right */
 			for (int i = 0; i < NTHEMES; i++)
 				for (int hand = 0; hand < 2 && !strcmp(val, themes[i].name); hand++)
 					if (!name[5] || !strcmp(name + 5, hand ? "_right" : "_left"))
-						theme_use(hand, i);
+						cfg.theme[hand] = i;
 		} else if (!strcmp(name, "stick_rest"))
 			cfg.rest = 1000 * fmax(0, fmin(10, strtod(val, NULL)));
 		else if (!strncmp(name, "tint_", 5))
@@ -3223,7 +3226,10 @@ static void load_config(void)
 		else
 			fprintf(stderr, "deckboard: unknown setting '%s'\n", name);
 	}
-	fclose(f);
+	if (f)
+		fclose(f);
+	for (int i = 0; i < 2; i++)
+		theme_use(i, cfg.theme[i]);
 }
 
 /* Returns the lock fd if we are the only instance, otherwise -1 and the other's pid. */

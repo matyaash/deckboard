@@ -8,20 +8,25 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { STEAM_LOOK, SYSTEM_LOOK, NTHEMES = 10 };
+enum { STEAM_LOOK, SYSTEM_LOOK, CUSTOM_LOOK = 10, NCUSTOM = 2, NTHEMES = CUSTOM_LOOK + NCUSTOM };
 struct colors { uint32_t panel, key, special, text, accent, glyph; };
+/* In the order of the user: what stands next to each other also goes well together. */
 static const struct theme { const char *title, *name, *about; struct colors c; } themes[NTHEMES] = {
 	{"Steam", "steam", "The original look", {0x23262e, 0x0e141b, 0x000000, 0xffffff, 0x1a9fff, 0xb8bcbf}},
-	{"System", "system", "Follows your KDE colors", {0}},
+	{"System", "system", "Your KDE colors", {0}},
 	{"Black", "black", "For OLED screens", {0x1c1f23, 0x000000, 0x000000, 0xd8dadc, 0x1a9fff, 0x9a9ea2}},
 	{"Abyss", "abyss", "Deep blue and teal", {0x10202e, 0x0a1420, 0x050b13, 0xe6f4f7, 0x1fd1c1, 0x8fb0bd}},
 	{"Ember", "ember", "Dark and warm", {0x2e2422, 0x1c1513, 0x100b0a, 0xfbeee6, 0xff8a4c, 0xbfa79b}},
-	{"Dracula", "dracula", "by Dracula Theme", {0x44475a, 0x282a36, 0x1d1e27, 0xf8f8f2, 0xbd93f9, 0xb9bdd3}},
-	{"Catppuccin", "catppuccin", "Mocha, by Catppuccin", {0x313244, 0x1e1e2e, 0x11111b, 0xcdd6f4, 0xcba6f7, 0xa6adc8}},
+	{"Catppuccin", "catppuccin", "by Catppuccin", {0x313244, 0x1e1e2e, 0x11111b, 0xcdd6f4, 0xcba6f7, 0xa6adc8}},
 	{"Solarized", "solarized", "by Ethan Schoonover", {0x0b4350, 0x002b36, 0x001f27, 0xeee8d5, 0x268bd2, 0x93a1a1}},
 	{"Gruvbox", "gruvbox", "by Pavel Pertsev", {0x3c3836, 0x282828, 0x1d2021, 0xebdbb2, 0xfabd2f, 0xa89984}},
+	{"Dracula", "dracula", "by Dracula Theme", {0x44475a, 0x282a36, 0x1d1e27, 0xf8f8f2, 0xbd93f9, 0xb9bdd3}},
 	{"Everforest", "everforest", "by sainnhe", {0x3d484d, 0x2d353b, 0x232a2e, 0xd3c6aa, 0xa7c080, 0x9da9a0}},
+	{"Custom 1", "custom_1", "Make your own", {0}},
+	{"Custom 2", "custom_2", "Make your own", {0}},
 };
+static struct colors custom[NCUSTOM];
+static bool custom_made[NCUSTOM];
 
 static struct look {
 	uint32_t panel, key, special, text, accent, glyph;
@@ -139,7 +144,31 @@ static struct colors system_colors(void)
 
 static struct colors theme_colors(int i)
 {
-	return i == SYSTEM_LOOK ? system_colors() : themes[i].c;
+	return i == SYSTEM_LOOK ? system_colors() : i < CUSTOM_LOOK ? themes[i].c
+	     : custom_made[i - CUSTOM_LOOK] ? custom[i - CUSTOM_LOOK] : themes[STEAM_LOOK].c;
+}
+
+/* A whole theme from the color of the keys and the highlight. */
+static struct colors colors_from(uint32_t key, uint32_t accent)
+{
+	bool dark = contrast(0xffffff, key) > contrast(0x101010, key);
+	uint32_t text = dark ? mix(0xffffff, key, .06) : mix(0x101010, key, .06);
+	return (struct colors){mix(key, text, .13), key, dark ? mix(key, 0, .45) : mix(key, 0xffffff, .5), text, accent, mix(key, text, .7)};
+}
+
+/* As in the settings file: six colors, as 23262e,0e141b,... */
+static bool colors_read(const char *s, struct colors *c)
+{
+	unsigned v[6];
+	int end = 0;
+	if (sscanf(s, " %6x,%6x,%6x,%6x,%6x,%6x%n", v, v + 1, v + 2, v + 3, v + 4, v + 5, &end) != 6 || s[end + strspn(s + end, " \t\r\n")])
+		return false;
+	*c = (struct colors){v[0], v[1], v[2], v[3], v[4], v[5]};
+	return true;
+}
+static void colors_write(const struct colors *c, char *s, size_t size)
+{
+	snprintf(s, size, "%06x,%06x,%06x,%06x,%06x,%06x", c->panel, c->key, c->special, c->text, c->accent, c->glyph);
 }
 
 static struct look look_of(struct colors c)

@@ -609,7 +609,7 @@ def test_themes():
 def test_window():
     """The window of the AppImage. Its work is done by a pretend script."""
     A = dict(NEXT=1, BACK=2, CLOSE=3, INSTALL=4, SAVE=5, KEEP=6, KDE=7, LOOK=8, TO_REMOVE=9, SETTINGS=10, INTRO=11, HOME=12, UPDATE=13, REMOVE=14, T_THEMES=15, T_SETTINGS=16)
-    PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage", "update", "remove", "gone", "fetched", "themes"]; C = lambda s, n: 100 + s * 16 + n
+    PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage", "update", "remove", "gone", "fetched", "themes", "editor"]; C = lambda s, n: 100 + s * 16 + n
     d = Desk(); conf = P("cfg/deckboard/config"); os.makedirs(P("bin"), exist_ok=True)
     def script(name, text): open(P(name), "w").write("#!/bin/bash\n" + text); os.chmod(P(name), 0o755)
     script("bin/systemsettings", f'echo "$@" >"{P("kdepage")}"\n')
@@ -637,7 +637,7 @@ def test_window():
     check("window: nothing is installed before", os.path.exists(P("did")), False)
     check("window: installs", go("INSTALL", .1), "busy"); time.sleep(.7); d.shot("window-trouble"); check("window: shows what is missing", (page(), did()), ("trouble", ["--install-only"]))
     check("window: then the themes", go("SETTINGS"), "themes"); d.shot("window-themes"); K = lambda n: 50 + n; B, LH, RH = 40, 41, 42; kb = lambda: (d.pixel(455, 375), d.pixel(845, 262)); was = kb(); own = d.pixel(700, 90); go(K(2)); d.shot("window-black"); check("window: a card changes the preview, not the window", (was, kb(), d.pixel(700, 90)), (("0e141b", "0e141b"), ("000000", "000000"), own))
-    go(LH); go(K(3)); go(RH); go(K(4)); d.shot("window-two"); check("window: a theme for each hand", kb(), ("0a1420", "1c1513")); go(B); go(K(5)); check("window: both again", kb(), ("282a36", "282a36")); go(RH); go(K(4))
+    go(LH); go(K(3)); go(RH); go(K(4)); d.shot("window-two"); check("window: a theme for each hand", kb(), ("0a1420", "1c1513")); go(B); go(K(8)); check("window: both again", kb(), ("282a36", "282a36")); go(RH); go(K(4))
     check("window: the other settings next", go("T_SETTINGS"), "settings"); d.shot("window-settings"); check("window: there and back", (go("T_THEMES"), go("T_SETTINGS")), ("themes", "settings")); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
     spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
     go(C(3, 3)); d.shot("window-chosen")
@@ -665,6 +665,52 @@ def test_window():
     script("script", "echo disk full; exit 1\n"); w = start(); go("NEXT"); check("window: failing to install", go("INSTALL", .5), "trouble"); d.shot("window-failed"); check("window: ends there", go_end("CLOSE"), 0)
     w = start(); w.terminate(); w.wait(); check("window: without a desktop it says so", subprocess.run([BIN, "window"], env=e | {"WAYLAND_DISPLAY": "none"}).returncode, 3)
     check("window: the keyboard did not notice", (d.keys(), d.visible()), ("", False)); ptr.stdin.close(); ptr.wait(3); d.close()
+
+def test_custom_themes():
+    """The editor in the AppImage's window, with a stand-in for KDE's clipboard."""
+    import threading
+    from jeepney import DBusAddress, MessageType, new_method_call, new_method_return
+    from jeepney.io.blocking import open_dbus_connection
+    daemon = subprocess.Popen(["dbus-daemon", "--session", "--print-address", "--nofork"], stdout=subprocess.PIPE, text=True); addr = daemon.stdout.readline().strip(); clip = [""]
+    bus = open_dbus_connection(addr); bus.send_and_get_reply(new_method_call(DBusAddress("/org/freedesktop/DBus", "org.freedesktop.DBus", "org.freedesktop.DBus"), "RequestName", "su", ("org.kde.klipper", 4)))
+    def serve():
+        while True:
+            try: m = bus.receive()
+            except Exception: return
+            if m.header.message_type != MessageType.method_call: continue
+            if m.body: clip[0] = m.body[0]; bus.send(new_method_return(m))
+            else: bus.send(new_method_return(m, "s", (clip[0],)))
+    threading.Thread(target=serve, daemon=True).start()
+    d = Desk(config="theme_left = abyss\ntheme_right = ember\n"); conf = P("cfg/deckboard/config"); open(P("script"), "w").write("#!/bin/bash\ntrue\n"); os.chmod(P("script"), 0o755)
+    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], DECKBOARD_TEST_WINDOW=P("window"), DECKBOARD_SCRIPT=P("script"), DBUS_SESSION_BUS_ADDRESS=addr)
+    ptr = subprocess.Popen([POINTER], env=e, stdin=subprocess.PIPE, text=True)
+    def send(*l):
+        for x in l: ptr.stdin.write(x + "\n"); ptr.stdin.flush(); time.sleep(.06)
+    state = lambda: open(P("window")).read().splitlines()
+    page = lambda: {4: "settings", 6: "manage", 11: "themes", 12: "editor"}.get(int(state()[0].split()[1]))
+    def at(a): x, y = {int(l.split()[0]): l.split()[1:] for l in state()[1:]}[a]; return int(x) + 160, int(y) + 75
+    def go(a, wait=.25): send("m %d %d" % at(a), "d", "u"); time.sleep(wait); return page()
+    def start():
+        if os.path.exists(P("window")): os.unlink(P("window"))
+        w = subprocess.Popen([BIN, "window", "manage", "0.13.0"], env=e); d.wait(lambda: os.path.exists(P("window")) and len(state()) > 3); time.sleep(.2); return w
+    LEFT, RIGHT, CARD, EDIT, SW = 41, 42, 50, 64, 70; TWO, ALL, BACK, ON, UNDO, CC, CT, PASTE, SQ, HUE, PREV, DONE = range(80, 92)
+    def theme(): go(CT, .3); return clip[0].split(",")
+    w = start(); go(10); go(LEFT); d.shot("custom-cards"); check("custom: a new one opens the editor", go(EDIT), "editor"); d.shot("custom-new")
+    check("custom: it begins with the theme that was there", theme(), "10202e 0a1420 050b13 e6f4f7 1fd1c1 8fb0bd".split())
+    go(SQ); t = theme(); x, y = at(SQ); check("custom: the middle of the square", (t[4], [0x3a < max(bytes.fromhex(c)) < 0xa0 for c in (t[1],)]), ("1fd1c1", [True])); check("custom: the other colors follow the keys", len(set(t)), 6)
+    send(f"m {x} {y}", "d", f"m {x + 60} {y - 60}", f"m {x + 400} {y - 400}"); a = theme_now = None; send("u"); t2 = theme(); check("custom: dragging beyond the corner ends there", max(bytes.fromhex(t2[1])), 255)
+    go(SW + 4); hx, hy = at(HUE); send(f"m {hx} {hy}", "d", f"m {hx} {hy - 500}", "u"); t = theme(); check("custom: the top of the bar is red", (bytes.fromhex(t[4])[0] > bytes.fromhex(t[4])[1] == bytes.fromhex(t[4])[2], t[1]), (True, t2[1])); go(CC, .3); check("custom: copy one color", clip[0], "#" + t[4])
+    clip[0] = " #ff00AA\n"; go(PASTE, .3); check("custom: paste one", theme()[4], "ff00aa"); clip[0] = "hello"; go(PASTE, .3); check("custom: anything else is refused", theme()[4], "ff00aa")
+    go(UNDO); check("custom: undo", theme()[0], "10202e"); go(ON); go(ON); check("custom: start from another theme", theme()[1], "202326")
+    clip[0] = "custom_2 = 101010,202020,303030,f0f0f0,00ff00,c0c0c0"; go(PASTE, .3); check("custom: paste a whole theme", theme(), "101010 202020 303030 f0f0f0 00ff00 c0c0c0".split())
+    go(ALL); go(SW + 3); clip[0] = "282828"; go(PASTE, .3); d.shot("custom-hard"); t = theme(); check("custom: all colors, one at a time", t, "101010 202020 303030 282828 00ff00 c0c0c0".split()); clip[0] = "f0f0f0"; go(PASTE, .3)
+    send(f"m {160 + 24 + 30} {75 + 62 + 256 - 90}", "d", "u"); time.sleep(.2); go(CC, .3); check("custom: a click on Caps in the preview chooses the highlight", clip[0], "#00ff00"); d.shot("custom-all")
+    check("custom: done", (go(DONE), open(conf).read()), ("themes", "theme_left = abyss\ntheme_right = ember\n")); d.shot("custom-made"); go(RIGHT); go(EDIT + 1); clip[0] = "#402060"; go(PASTE, .3); d.shot("custom-two"); go(DONE)
+    check("custom: save both", (go(5, .6), sorted(open(conf).read().splitlines())), ("manage", ["custom_1 = 101010,202020,303030,f0f0f0,00ff00,c0c0c0", next(l for l in open(conf).read().splitlines() if l.startswith("custom_2")), "theme_left = custom_1", "theme_right = custom_2"]))
+    new = open(conf).read(); check("custom: from a theme, with its own keys", new.split("custom_2 = ")[1].split(",")[1:5:3], ["402060", "ff8a4c"])
+    go(10); go(EDIT); go(ON); go(DONE); check("custom: Keep changes nothing", (go(6), open(conf).read() == new), ("manage", True)); go(10); go(EDIT); check("custom: and it is as before", theme()[1], "202020"); w.terminate(); w.wait(); daemon.kill(); d.close()
+    d = Desk(config=new); d.chord(); d.keys(); row = 800 - 239 + ROW[4] + 12; check("custom: on the keyboard", (d.pixel(450, row), d.pixel(735, row)), ("202020", "402060")); d.shot("custom-keyboard"); d.close()
+    clip[0] = ""; d = Desk(config="custom_1 = 101010,202020\ntheme_left = custom_1\n"); d.chord(); check("custom: a broken line does no harm", d.pixel(450, row), "0e141b"); d.close(); ptr.stdin.close(); ptr.wait(3)
 
 def test_extra_keys():
     """Keys that only some countries' keyboards have, next to the Shift keys."""

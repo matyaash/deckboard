@@ -154,7 +154,8 @@ These and a few more are in `~/.config/deckboard/config`. After changing that fi
 
 ## Themes
 
-Steam's look is the default. Nine more are in the window of the AppImage, and on the settings page:
+Steam's look is the default. Nine more are in the window of the AppImage, and on the settings page. They are in an
+order in which neighbors go well together:
 
 ![All ten themes](docs/images/themes.png)
 
@@ -162,6 +163,11 @@ Each hand can have its own theme, which shows what it reaches. With gamepad stic
 each key belongs to one stick. With trackpads, which overlap, the themes fade into each other:
 
 ![A theme for each hand](docs/images/colors.png)
+
+Two more you make yourself, in the window of the AppImage: pick a color for the keys and one for the highlight, and
+the rest is made to fit, or choose all six. They can start from any other theme, and be copied and pasted.
+
+![The editor for a custom theme](docs/images/installer-custom.png)
 
 - **System** follows KDE's color scheme and accent, light or dark. A change there counts when the keyboard opens next.
 - **Black** keeps most of the keyboard's pixels switched off on an OLED screen.

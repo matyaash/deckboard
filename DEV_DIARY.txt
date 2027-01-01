@@ -1069,3 +1069,23 @@ DECISIONS
 
 STILL OPEN
 - Two custom themes with a color picker, in the installer window. The next step.
+
+
+2027-01-01  v0.16.0  Two custom themes
+--------------------------------------
+- Custom 1 and Custom 2, made in the AppImage window only, as the user wanted. So each hand
+  can have its own. The cards are in the user's order: from Abyss on, neighbors go well
+  together; Steam and Abyss go with Black; System and the custom ones are wildcards.
+- The explanation of a setting now stands right above its buttons (from the user, for the
+  size). Before, one line at the bottom explained the last one that was clicked.
+
+DECISIONS
+- "Two colors" is the normal way: keys and highlight. The other four are worked out. "All
+  colors" is for who wants more.
+- A new custom theme begins as a copy of the one the hand has. "Start from" takes another.
+- Colors that are hard to read get a warning but are allowed: it is the user's keyboard.
+- Copy and paste go through KDE's own clipboard service (Klipper, D-Bus). That is a few
+  lines; doing it in Wayland itself would be many more.
+- A theme is one line in the settings file: custom_1 = six colors. The same text is what
+  "Copy theme" copies, so it can be sent to someone.
+- On the keyboard, custom themes that nobody made are skipped.

@@ -4,8 +4,9 @@
 position = bottom
 # compact, or standard: as large as Steam's keyboard on the Deck
 size = compact
-# the colors of the keys each hand reaches: steam, system (KDE's colors), black, abyss, ember, dracula, catppuccin,
-# solarized, gruvbox or everforest
+# the colors of the keys each hand reaches: steam, system (KDE's colors), black, abyss, ember, catppuccin,
+# solarized, gruvbox, dracula, everforest, custom_1 or custom_2. Make the custom ones in the
+# window of the AppImage.
 theme_left = steam
 theme_right = steam
 # trackpad reach: higher means less thumb movement (0.5 to 4)
