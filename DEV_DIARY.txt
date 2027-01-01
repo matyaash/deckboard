@@ -705,3 +705,36 @@ DECISIONS
 IDEA, not built
 - The same up and down: the number row and the bottom row could need only the end of the
   way, which would give the three letter rows more room.
+
+
+2027-01-01  v0.11.0  Settings page, two sizes, colors for the hands, one installed version
+------------------------------------------------------------------------------------------
+- From the user: sticks on CachyOS without Steam are "perfectly usable". The 2 seconds of
+  resting may be too long for some, as LT is not Shift meanwhile. All ideas below are the
+  user's, and so are two screenshots of both keyboards on the Deck.
+
+DISCOVERIES
+- On the Deck Steam's keyboard is exactly 1.5 times ours: 359 pixels high instead of 239,
+  with gaps and letters to match. Its files give the same sizes we used, Steam enlarges them.
+- 1.5 x 239 is not a whole number: the last row of pixels was half transparent at first.
+
+DECISIONS
+- Shift + globe opens the settings page. It is made of keys like the keyboard itself, so
+  touch, mouse, trackpads, sticks and D-pad all work without extra code. Buttons that type
+  do nothing there; B goes back.
+- A choice counts at once. Only its own line in the settings file is changed, comments and
+  everything else stay.
+- Resting time of the sticks: off, 0.5, 1 or 2 seconds (default 2, as before).
+- Color for the left and the right hand: a faint tint on the keys in reach, and the cursor.
+  Sticks: a clear border, as each key belongs to one. Trackpads: the colors fade into each
+  other, as both reach the middle. Default none, the cursors stay blue.
+- Size: compact (ours, default) or standard (Steam's). Standard draws the same keyboard
+  1.5 times larger. Only our own small hints keep their size, or they would run into
+  Steam's labels.
+- Use with Steam is on the page too, still experimental and off.
+- The installer keeps only the version it installs (the user needs no backup on the device
+  any more). "list" and "use" are gone, "restart" is new. Going back: setup.sh of an older
+  download. All versions stay in the workspace, the source of each on GitHub.
+
+STILL OPEN
+- Not tried on a real Deck: the look of both sizes and whether the tint is too weak or strong.

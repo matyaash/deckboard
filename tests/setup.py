@@ -29,14 +29,12 @@ try:
     for v in ("0.2.0", "0.9.0"): shutil.copytree(f"{B}/versions/0.1.0", f"{B}/versions/{v}") # as left by older installers
     os.makedirs(B + "/kept"); open(B + "/kept/deckboard.desktop.2026", "w"); os.makedirs(B + "/versions/notes"); open(B + "/versions/notes/a", "w")
     open(H + "/.config/deckboard/config", "a").write("# my change\n")
-    sh(B + "/current", "use", "0.2.0"); out = sh(package("0.10.0"))
-    check("installing keeps the one used before, not simply the newest", have(), ["0.10.0", "0.2.0", "notes"])
-    check("and says so", ("Removed older versions: 0.1.0 0.9.0" in out, "step back to: 0.2.0" in out), (True, True))
+    out = sh(package("0.10.0")); check("installing keeps only the new one, and what is not ours", (have(), now()), (["0.10.0", "notes"], "versions/0.10.0"))
+    check("and says so", "Removed older versions: 0.1.0 0.2.0 0.9.0" in out, True)
     check("entries put aside earlier are gone", os.path.exists(B + "/kept"), False)
-    sh(B + "/current"); check("installing again changes nothing", (have(), now()), (["0.10.0", "0.2.0", "notes"], "versions/0.10.0"))
-    sh(package("0.10.0", "b")); check("another build of the same version replaces it", (have(), open(B + "/current/deckboard", "rb").read()[-1:]), (["0.10.0", "0.2.0", "notes"], b"b"))
-    sh(B + "/current", "use", "0.2.0"); check("stepping back works", now(), "versions/0.2.0")
-    sh(package("0.11.0")); check("next install after stepping back", have(), ["0.11.0", "0.2.0", "notes"])
+    sh(B + "/current"); check("installing again changes nothing", (have(), now()), (["0.10.0", "notes"], "versions/0.10.0"))
+    sh(package("0.10.0", "b")); check("another build of the same version replaces it", (have(), open(B + "/current/deckboard", "rb").read()[-1:]), (["0.10.0", "notes"], b"b"))
+    sh(package("0.11.0")); sh(T + "/down/0.10.0"); check("an older download steps back", (have(), now()), (["0.10.0", "notes"], "versions/0.10.0"))
     check("settings are kept", open(H + "/.config/deckboard/config").read().endswith("# my change\n"), True)
     conf = H + "/.config/deckboard/config"
     for v in ("0.6.0", "0.7.0", "0.8.1"):

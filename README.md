@@ -88,7 +88,8 @@ Several can be connected at once. The keys show the names of the gamepad used la
 Each key belongs to one stick, so there is less to aim at; both reach the space bar. The keys at the
 ends of a row take only the last bit of a stick's way, which leaves more room for the others.
 
-Let a stick go and it rests on the key in the middle, like a finger on the home row, for two seconds. Only
+Let a stick go and it rests on the key in the middle, like a finger on the home row, for two seconds
+(or less, see [Settings](#settings)). Only
 the triggers type there. Any other button ends the resting and does its usual job; the D-pad and A go on from
 the key used last. With the left stick, A presses the key it points at too. `sticks = 0` brings back the
 single highlight, moved by the left stick as by the D-pad.
@@ -98,6 +99,22 @@ From Plasma 6.6 KDE can move the mouse with a gamepad (off by default: System Se
 Game Controller > Allow using as pointer and keyboard). Deckboard leaves that working while it is closed.
 
 On a PC, Deckboard needs permission to type (`/dev/uinput`). `setup.sh` tells you how if it is missing.
+
+## Settings
+
+**Shift + globe** opens the settings page. Every way of typing works there; B or "Done" goes back. A change
+counts at once and is saved.
+
+| Setting | Choices |
+|---|---|
+| Left / right hand color | a hint of color on the keys that hand reaches, and on its cursor; none by default |
+| Sticks rest in the middle | how long after letting go a trigger still types there, instead of Shift or Enter: off, 0.5, 1 or 2 seconds |
+| Size | compact, or standard: as large as Steam's keyboard |
+| Vibration | of the trackpads: off, light, normal, strong |
+| Use with Steam | see [Together with Steam](#together-with-steam-experimental) |
+
+These and a few more are in `~/.config/deckboard/config`. After changing that file by hand, run
+`~/.local/share/deckboard/current/setup.sh restart`.
 
 ## Languages
 
@@ -114,21 +131,19 @@ Chinese, Japanese and Korean word input needs a separate program such as Fcitx.
 
 ## Going back, turning it off, removing it
 
-Installing keeps the version you used before and removes older ones. Your settings stay. To go further back,
-install the older download.
+Only one version is installed: installing removes the one before, your settings stay. To go back, run
+`setup.sh` of an older download.
 
-    ~/.local/share/deckboard/current/setup.sh list
-    ~/.local/share/deckboard/current/setup.sh use VERSION
     ~/.local/share/deckboard/current/setup.sh disable
     ~/.local/share/deckboard/current/setup.sh check
     ~/.local/share/deckboard/current/setup.sh uninstall
 
-`uninstall` removes every version, the menu entries and the settings.
+`uninstall` removes the program, the menu entries and the settings.
 
 ## Together with Steam (experimental)
 
-Off by default, because Steam keeps control of the buttons and the mouse. To try it, set
-`with_steam = 1` in `~/.config/deckboard/config` and restart Deckboard with `setup.sh use VERSION`.
+Off by default, because Steam keeps control of the buttons and the mouse. To try it, pick "Trackpads too"
+on the [settings page](#settings).
 
 - A tap on a text field then opens Deckboard while Steam runs. STEAM + X opens Steam's keyboard, and
   Deckboard stays away as long as that is on screen.
@@ -139,12 +154,13 @@ Off by default, because Steam keeps control of the buttons and the mouse. To try
   without Steam, so type a few letters by clicking the pads with Steam closed first.
 - For Ctrl, Alt, Super and Esc on the back buttons, switch off "Enable Back Grip Buttons" in Steam's
   desktop layout and set `steam_grips = 1`.
-- `with_steam = 2` leaves the trackpads to Steam: touch and mouse only.
+- "Touch, mouse" leaves the trackpads to Steam.
 
 ## Differences from Steam's keyboard
 
 - The emoji key opens KDE's emoji picker; there are no Steam stickers.
-- The small Ctrl, Alt, Super and Esc labels, the back button hints and the Fn layer are additions.
+- It is smaller unless you pick the standard size.
+- The small Ctrl, Alt, Super and Esc labels, the back button hints, the Fn layer and the settings page are additions.
 - The smiley, globe, Paste and Tab act when you let go, as holding them means something else.
 - Holding a key offers accents from the system's lists, not Steam's own.
 - No Chinese/Japanese/Korean word input, no colour themes yet.

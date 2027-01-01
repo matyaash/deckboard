@@ -523,6 +523,42 @@ def test_sticks():
         found.append(set(d.keys().replace("+", "").replace("-Shift", "").split()) - {"Shift"})
     check("sticks: a German row, with its extra key, is shared too", (found[0] | found[1], found[0] & found[1]), (set("zxcvbnm,./") | {"86"}, set())); d.close()
 
+def test_settings():
+    conf = lambda: open(P("cfg/deckboard/config")).read()
+    G = (158, ROW[4]); SH = (90, ROW[3]); OX = lambda n, of: 333 + (n + .5) * 945 / of # a choice's place
+    SX = lambda n: 116 + (n + .5) * 166; VX = lambda n: 614 + (n + .5) * 166
+    d = Desk(config="# mine\nhaptics = 3 \npad_scale = 1.0\nhaptics=1"); d.chord(); d.keys()
+    def at(x, y): d.left(*L(x, y)); d.tap("LCLICK"); d.left()
+    def atr(x, y): d.right(*R(x, y)); d.tap("RCLICK"); d.right()
+    at(*SH); d.shot("us-shift"); at(*G); d.shot("settings"); check("settings: Shift + globe opens them and types nothing", d.keys(), "")
+    at(OX(1, 7), ROW[0]); atr(OX(4, 7), ROW[1]); atr(OX(2, 4), ROW[2]); atr(VX(1), ROW[3]); d.shot("settings-chosen")
+    check("settings: saved, the rest of the file is kept", conf(), "# mine\nhaptics = 1\npad_scale = 1.0\ntint_left = purple\ntint_right = green\nstick_rest = 1\n")
+    d.tap("X", "Y", "R2", "L2", "L3"); d.tap("R5"); at(100, ROW[2]); check("settings: buttons and titles type nothing", d.keys(), "")
+    d.tap("B"); check("settings: B goes back to the keys", d.visible(), True); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.right(*R(KX["p"], ROW[1])); d.shot("tint-deck"); d.left(); d.right()
+    check("settings: and they type", d.keys(), "w")
+    a = [d.pixel(x, 800 - 239 + ROW[1] + 15) for x in (115, 750)]; check("tint: each side has its own", len({*a, "0e141b"}), 3)
+    d.tap("B"); d.chord(); check("tint: stays", d.pixel(115, 800 - 239 + ROW[1] + 15), a[0]); d.close()
+    d = Desk(config="size = standard\ntint_left = purple\ntint_right = teal\n"); d.chord(); d.keys()
+    big = lambda: (d.pixel(3, 443) != "3a6ea5", d.pixel(3, 438) == "3a6ea5"); check("standard: one and a half times as high", big(), (True, True)); d.shot("standard")
+    at(KX["w"], ROW[1]); atr(KX["p"], ROW[1]); check("standard: the trackpads reach the same keys", d.keys(), "w p")
+    ptr = subprocess.Popen([POINTER], env=env | {"WAYLAND_DISPLAY": d.env["WAYLAND_DISPLAY"]}, stdin=subprocess.PIPE, text=True); time.sleep(.6)
+    def click(x, row):
+        for l in (f"m {x:.0f} {800 - 359 + 1.5 * ROW[row]:.0f}", "d", "u"): ptr.stdin.write(l + "\n"); ptr.stdin.flush(); time.sleep(.08)
+    click(KX["a"], 2); click(KX["l"], 2); check("standard: and so does a mouse", d.keys(), "a l")
+    click(*(90, 3)); click(158, 4); d.shot("standard-settings"); click(SX(0), 3); time.sleep(.3); d.shot("settings-compact")
+    check("size: changes at once, and the page stays", (d.pixel(3, 443), d.pixel(3, 565) != "3a6ea5", d.keys(), "size = compact" in conf()), ("3a6ea5", True, "", True))
+    at(SX(1), ROW[3]); time.sleep(.3); check("size: and back", big(), (True, True)); d.tap("B"); d.tap("MENU"); time.sleep(.2); check("size: also at the top", (d.pixel(3, 355) != "3a6ea5", d.pixel(3, 362)), (True, "3a6ea5"))
+    ptr.stdin.close(); ptr.wait(3); d.close()
+    d = Desk(pad=1, config="tint_left = orange\ntint_right = teal\nstick_rest = 0\n"); d.pad_chord(); d.keys()
+    lts = lambda: (d.axis(2, 255), d.axis(2, 0)); stk = lambda x, y: d.ev((3, 0, int(x * 32767)), (3, 1, int(-y * 32767)))
+    stk(-.4, .4); stk(0, 0); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); check("settings: no resting, LT is Shift at once", d.keys()[:6], "+Shift")
+    stk(-.4, .4); d.ev((3, 3, 20000), (3, 4, -10000)); d.shot("tint-pad"); stk(0, 0); d.ev((3, 3, 0), (3, 4, 0))
+    for c, v, n in ((17, 1, 2), (16, -1, 1)): # D-pad to the globe key, Shift held
+        for _ in range(n): d.axis(c, v); d.axis(c, 0)
+    d.keys(); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); d.shot("settings-pad")
+    d.axis(17, 1); d.axis(17, 0); d.pad("SOUTH"); d.keys(); d.pad("EAST"); check("settings: with a gamepad too", (d.visible(), "tint_right = orange" in conf()), (True, True))
+    d.pad("EAST"); check("settings: B then closes the keyboard", d.visible(), False); d.close()
+
 def test_extra_keys():
     """Keys that only some countries' keyboards have, next to the Shift keys."""
     for layout, x, side, want in (("de", 215, L, "86"), ("fr", 215, L, "86"), ("br", 1060, R, "89"), ("us", 215, L, "z"), ("cz", 215, L, "86")):
@@ -562,7 +598,7 @@ if __name__ == "__main__" and len(sys.argv) < 2:
 elif __name__ == "__main__":
     try:
         for name, f in list(globals().items()):
-            if name.startswith("test_") and (len(sys.argv) < 2 or sys.argv[1] in name):
+            if name.startswith("test_") and (len(sys.argv) < 2 or any(a in name for a in sys.argv[1:])):
                 print("--", name[5:]); f()
     finally:
         subprocess.run(["pkill", "-P", str(os.getpid())])

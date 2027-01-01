@@ -56,11 +56,15 @@ enum { QUIT_TIME = 1000, LONG_PRESS = 450, KEY_REPEAT = 200, NAV_DELAY = 400, NA
 static struct {
 	double pad_scale;
 	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam, steam_grips, sticks;
-} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 0, 1}; /* with_steam is off: this is a keyboard for when Steam is not there */
+	int rest;		/* ms a stick let go stays on the middle key */
+	int standard;		/* as large as Steam's, else compact */
+	int tint[2];		/* of what the left and the right hand reach, in tints[] */
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 0, 1, 2000, 0, {0, 0}}; /* with_steam is off: this is a keyboard for when Steam is not there */
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
-	    EMOJI, GLOBE, ARROW_LEFT, ARROW_RIGHT, PASTE, CLOSE };
+	    EMOJI, GLOBE, ARROW_LEFT, ARROW_RIGHT, PASTE, CLOSE,
+	    LABEL, OPTION, DONE }; /* these on the settings page */
 struct key {
 	enum type type;
 	int code;
@@ -86,6 +90,45 @@ static struct key keys[] = {
 };
 enum { NKEYS = sizeof keys / sizeof *keys };
 static const int row_start[ROWS + 1] = {0, 14, 28, 41, 55, NKEYS};
+
+/* The settings page, in place of the keys: Shift + globe. */
+static const struct { const char *name; uint32_t rgb; } tints[] = {
+	{"none", 0}, {"purple", 0x9b6bff}, {"orange", 0xff9340}, {"blue", 0x2f8dff},
+	{"green", 0x4cc36a}, {"red", 0xff5555}, {"teal", 0x1fc8b4},
+};
+enum { NTINTS = sizeof tints / sizeof *tints };
+enum setting { TINT_LEFT, TINT_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, NSETTINGS };
+static const struct {
+	const char *title, *name;		/* name: in the settings file */
+	const char *choice[NTINTS], *value[NTINTS];
+} settings[NSETTINGS] = {
+	{"Left hand color", "tint_left", {"None", "Purple", "Orange", "Blue", "Green", "Red", "Teal"},
+		{"none", "purple", "orange", "blue", "green", "red", "teal"}},
+	{"Right hand color", "tint_right", {"None", "Purple", "Orange", "Blue", "Green", "Red", "Teal"},
+		{"none", "purple", "orange", "blue", "green", "red", "teal"}},
+	{"Sticks rest in the middle", "stick_rest", {"Off", "0.5 s", "1 s", "2 s"}, {"0", "0.5", "1", "2"}},
+	{"Vibration", "haptics", {"Off", "Light", "Normal", "Strong"}, {"0", "1", "2", "3"}},
+	{"Use with Steam (experimental)", "with_steam", {"Off", "Touch, mouse", "Trackpads too"}, {"0", "2", "1"}},
+	{"Size", "size", {"Compact", "Standard"}, {"compact", "standard"}},
+};
+#define O(s, n) {OPTION, (s) * 16 + (n)}
+#define L(s, w) {LABEL, s, w}
+static struct key options[] = {
+	L(TINT_LEFT, 26), O(0, 0), O(0, 1), O(0, 2), O(0, 3), O(0, 4), O(0, 5), O(0, 6),
+	L(TINT_RIGHT, 26), O(1, 0), O(1, 1), O(1, 2), O(1, 3), O(1, 4), O(1, 5), O(1, 6),
+	L(REST, 26), O(2, 0), O(2, 1), O(2, 2), O(2, 3),
+	L(SIZE, 9), O(5, 0), O(5, 1), L(VIBRATION, 13), O(3, 0), O(3, 1), O(3, 2), O(3, 3),
+	L(WITH_STEAM, 26), O(4, 0), O(4, 1), O(4, 2), {DONE, 0, 18.5},
+};
+#undef O
+#undef L
+static const int option_rows[ROWS + 1] = {0, 8, 16, 21, 29, sizeof options / sizeof *options};
+/* What is on screen: the keys or the settings. */
+static struct key *board = keys;
+static const int *board_rows = row_start;
+#define NBOARD (board_rows[ROWS])
+static bool on_settings(void) { return board == options; }
+
 static bool have_altgr;		/* the ALTGR key is only shown for layouts that use it */
 static bool have_102nd, have_ro; /* the extra keys of European and Brazilian/Japanese keyboards */
 
@@ -152,6 +195,10 @@ static struct wp_fractional_scale_v1 *frac;
 static struct wl_callback *frame_cb;
 static int surf_w, scale120 = 120;
 static double panel_x, panel_w;
+/* Everything inside the panel is measured in units. Steam's keyboard has the same height in
+ * units as ours, but on the Deck it is drawn one and a half times as large. */
+static double zoom(void) { return cfg.standard ? 1.5 : 1; }
+static int panel_h(void) { return ceil(PANEL_H * zoom()); }
 static bool configured;
 static struct wp_cursor_shape_manager_v1 *cursor_mgr;
 static struct wp_cursor_shape_device_v1 *cursor_dev;
@@ -424,13 +471,13 @@ static void layout(void)
 	for (int r = 0; r < ROWS; r++) {
 		double fixed = 0, x = 1, avail = panel_w - 4;
 		int flex = 0, col = 0;
-		for (int i = row_start[r]; i < row_start[r + 1]; i++)
-			if (shown(&keys[i])) {
-				fixed += keys[i].w;
-				flex += keys[i].w == 0;
+		for (int i = board_rows[r]; i < board_rows[r + 1]; i++)
+			if (shown(&board[i])) {
+				fixed += board[i].w;
+				flex += board[i].w == 0;
 			}
-		for (int i = row_start[r]; i < row_start[r + 1]; i++) {
-			struct key *k = &keys[i];
+		for (int i = board_rows[r]; i < board_rows[r + 1]; i++) {
+			struct key *k = &board[i];
 			if (!shown(k))
 				continue;
 			k->width = avail * (k->w ? k->w : (100 - fixed) / flex) / 100;
@@ -445,9 +492,9 @@ static void layout(void)
 
 static struct key *key_at(double x, double y)
 {
-	for (int i = 0; i < NKEYS; i++) {
-		struct key *k = &keys[i];
-		if (shown(k) && x >= k->x && x < k->x + k->width && y >= k->y && y < k->y + ROW_H)
+	for (int i = 0; i < NBOARD; i++) {
+		struct key *k = &board[i];
+		if (shown(k) && k->type != LABEL && x >= k->x && x < k->x + k->width && y >= k->y && y < k->y + ROW_H)
 			return k;
 	}
 	return NULL;
@@ -562,6 +609,9 @@ static void run(const char *cmd)
 	}
 }
 
+static void settings_show(bool on);
+static void setting_choose(enum setting s, int n);
+
 static void type_key(struct key *k)
 {
 	dirty = true;
@@ -612,7 +662,19 @@ static void type_key(struct key *k)
 		tap(v && !sh && !ag ? v : KEY_V, false, false);
 		break;
 	}
+	case OPTION:
+		setting_choose(k->code / 16, k->code % 16);
+		return;
+	case DONE:
+		settings_show(false);
+		return;
+	case LABEL:
+		return;
 	case GLOBE:
+		if (shift) {
+			settings_show(true);
+			return;
+		}
 		if (bus) /* KDE answers with layoutChanged */
 			sd_bus_call_method_async(bus, NULL, KDE_LAYOUTS, "switchToNextLayout", NULL, NULL, "");
 		break;
@@ -635,6 +697,103 @@ static void type_key(struct key *k)
 static void flash(struct key *k)
 {
 	k->flash = now_ms();
+	dirty = true;
+}
+
+/* ================= settings ================= */
+
+static int setting_now(enum setting s)
+{
+	switch (s) {
+	case TINT_LEFT: case TINT_RIGHT: return cfg.tint[s - TINT_LEFT];
+	case REST: return cfg.rest >= 1500 ? 3 : cfg.rest >= 750 ? 2 : cfg.rest >= 250 ? 1 : 0;
+	case VIBRATION: return cfg.haptics;
+	case SIZE: return cfg.standard;
+	case WITH_STEAM: return cfg.with_steam == 1 ? 2 : cfg.with_steam ? 1 : 0;
+	default: return 0;
+	}
+}
+
+static const char *config_path(void)
+{
+	static char path[512];
+	const char *x = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	if (x && *x)
+		snprintf(path, sizeof path, "%s/deckboard/config", x);
+	else
+		snprintf(path, sizeof path, "%s/.config/deckboard/config", home ? home : "");
+	return path;
+}
+
+/* Changes the one line and leaves everything else in the file as it is. */
+static void config_store(const char *name, const char *value)
+{
+	char line[256], have[64], tmp[600];
+	snprintf(tmp, sizeof tmp, "%s.new", config_path());
+	FILE *in = fopen(config_path(), "r"), *out = fopen(tmp, "w");
+	bool done = false, newline = true;
+	while (in && out && fgets(line, sizeof line, in)) {
+		if (newline && *line != '#' && sscanf(line, " %63[a-z_] =", have) == 1 && !strcmp(have, name)) {
+			if (!done)
+				fprintf(out, "%s = %s\n", name, value);
+			done = true;
+			continue;
+		}
+		fputs(line, out);
+		newline = strchr(line, '\n');
+	}
+	if (in)
+		fclose(in);
+	if (out && !done)
+		fprintf(out, "%s%s = %s\n", newline ? "" : "\n", name, value);
+	if (!out || fclose(out) || rename(tmp, config_path()))
+		fprintf(stderr, "deckboard: could not save %s\n", config_path());
+}
+
+static void with_steam_changed(void);
+static void reopen(void);
+static void settings_show(bool on);
+
+static void setting_choose(enum setting s, int n)
+{
+	static const int rest[] = {0, 500, 1000, 2000};
+	switch (s) {
+	case TINT_LEFT: case TINT_RIGHT: cfg.tint[s - TINT_LEFT] = n; break;
+	case REST: cfg.rest = rest[n]; break;
+	case VIBRATION: cfg.haptics = n; break;
+	case SIZE: cfg.standard = n; break;
+	case WITH_STEAM: cfg.with_steam = atoi(settings[s].value[n]); break;
+	default: return;
+	}
+	config_store(settings[s].name, settings[s].value[n]);
+	dirty = true;
+	if (s == WITH_STEAM)
+		with_steam_changed();
+	if (s == SIZE) {
+		reopen();
+		settings_show(true);
+		focus = &options[22 + n];
+	}
+}
+
+static void settings_show(bool on)
+{
+	if (on == on_settings())
+		return;
+	board = on ? options : keys;
+	board_rows = on ? option_rows : row_start;
+	focus = on ? &options[1 + cfg.tint[0]] : &keys[33];
+	shift &= 4; /* a finger may still hold it */
+	shift_used = true;
+	fn = false;
+	x_due = 0;
+	for (int i = 0; i < NSLOTS; i++) { /* they point at what is no longer there */
+		slots[i].hover = slots[i].down = NULL;
+		slots[i].due = slots[i].nvar = 0;
+	}
+	for (int i = 0; i < NBOARD; i++)
+		board[i].flash = 0;
+	layout();
 	dirty = true;
 }
 
@@ -832,12 +991,22 @@ static void navigate(int dir)
 		s->sel = fmax(0, fmin(s->nvar - 1, s->sel + dx));
 		return;
 	}
-	double cx = focus->x + focus->width / 2, y = focus->y + 5;
-	struct key *k;
-	if (dx)
-		k = key_at(dx > 0 ? focus->x + focus->width + 5 : focus->x - 5, y);
-	else
-		k = key_at(cx, y + dy * ROW_H);
+	double cx = focus->x + focus->width / 2, best = 1e9;
+	struct key *k = NULL;
+	if (dx) {
+		for (int i = focus - board + dx; i >= 0 && i < NBOARD && board[i].row == focus->row && !k; i += dx)
+			if (shown(&board[i]) && board[i].type != LABEL)
+				k = &board[i];
+	} else { /* the one above or below, or next to that */
+		for (int i = 0; i < NBOARD; i++) {
+			struct key *b = &board[i];
+			double off = fmax(0, fmax(b->x - cx, cx - b->x - b->width));
+			if (shown(b) && b->type != LABEL && b->row == focus->row + dy && off < best) {
+				best = off;
+				k = b;
+			}
+		}
+	}
 	if (k)
 		focus = k;
 }
@@ -876,12 +1045,16 @@ static struct stick {
 } sticks[2];
 static int64_t sticks_due;
 
+static bool left_hand(const struct key *k) { return k->x + k->width / 2 < panel_w * .485; }
+
 /* A stick is less precise than a trackpad, so each key belongs to one stick only, except the
  * space bar. Nothing is beyond the keys at both ends of a row: there the stick is at its end
  * anyway, so they get little of its way and the others share the rest. */
 static double stick_x(int id, double x, double py)
 {
 	bool left = id == S_LEFT;
+	if (on_settings()) /* all to both, there is no hurry */
+		return panel_w * (1 + x) / 2;
 	struct key *row[NKEYS];
 	double from[NKEYS], width[NKEYS], share = 0, at = -1;
 	int n = 0;
@@ -889,7 +1062,7 @@ static double stick_x(int id, double x, double py)
 		struct key *k = &keys[i];
 		if (!shown(k) || py < k->y - 1 || py >= k->y + ROW_H)
 			continue;
-		if (k->type != SPACE && (k->x + k->width / 2 < panel_w * .485) != left)
+		if (k->type != SPACE && left_hand(k) != left)
 			continue;
 		row[n] = k;
 		from[n] = k->x;
@@ -970,11 +1143,15 @@ static void controller_visible(void)
 	pad_update(S_LEFT, cur & B(BI_LPAD_TOUCH), deck.lx, deck.ly);
 	pad_update(S_RIGHT, cur & B(BI_RPAD_TOUCH), deck.rx, deck.ry);
 	if (cfg.grips)
-		grips(cur);
+		grips(on_settings() ? 0 : cur);
 	click(&slots[S_LEFT], BI_LPAD_CLICK, BI_L2, pressed, released, &l2_click);
 	click(&slots[S_RIGHT], BI_RPAD_CLICK, BI_R2, pressed, released, &r2_click);
 	if (!visible)
 		return;
+	if (on_settings()) { /* nothing is typed there */
+		pressed &= ~(B(BI_L2) | B(BI_R2) | B(BI_X) | B(BI_Y));
+		released &= ~B(BI_L3);
+	}
 
 	/* Away from the trackpads, L2 is Shift (while held) and R2 is Enter. */
 	if (pressed & B(BI_L2) && !l2_click) {
@@ -1029,7 +1206,10 @@ static void controller_visible(void)
 	if (pressed & B(BI_MENU)) {
 		move_panel();
 	} else if (pressed & B(BI_B)) {
-		hide();
+		if (on_settings())
+			settings_show(false);
+		else
+			hide();
 	}
 }
 
@@ -1297,7 +1477,7 @@ static void try_release(void)
 
 /* The sticks of a gamepad are used like the Deck's trackpads: where the stick points is
  * where the cursor is. Let go, a stick rests on the key in the middle, like a finger on the
- * home row. Only the triggers type there; any other button ends it, and so do two seconds. */
+ * home row. Only the triggers type there; any other button ends it, and so does some time. */
 static void stick_mute(struct stick *s, double x, double y)
 {
 	*s = (struct stick){.muted = true, .mx = x, .my = y};
@@ -1334,7 +1514,7 @@ static void stick_update(struct stick *s, double x, double y)
 		s->y += (sy - s->y) * (d - slack) / d;
 	}
 	s->rest = r < .2;
-	s->until = s->rest ? s->moved + 2000 : 0;
+	s->until = s->rest ? s->moved + (r < .1 ? cfg.rest : fmax(cfg.rest, 500)) : 0;
 	if (s->until && now >= s->until)
 		stick_mute(s, x, y);
 }
@@ -1543,14 +1723,14 @@ static void icon_hide(cairo_t *c, double cx, double cy)
 }
 
 /* What is printed on the buttons of the controller in use. */
-enum { N_L2, N_R2, N_L3, N_X, N_Y };
+enum { N_L2, N_R2, N_L3, N_X, N_Y, N_B };
 static const char *button(int n)
 {
-	static const char *names[][5] = {
-		[KIND_DECK] = {"L2", "R2", "L3", "X", "Y"},
-		[KIND_XBOX] = {"LT", "RT", "LS", "X", "Y"},
-		[KIND_SONY] = {"L2", "R2", "L3", "□", "△"},
-		[KIND_NINTENDO] = {"ZL", "ZR", "LS", "Y", "X"},
+	static const char *names[][6] = {
+		[KIND_DECK] = {"L2", "R2", "L3", "X", "Y", "B"},
+		[KIND_XBOX] = {"LT", "RT", "LS", "X", "Y", "B"},
+		[KIND_SONY] = {"L2", "R2", "L3", "□", "△", "○"},
+		[KIND_NINTENDO] = {"ZL", "ZR", "LS", "Y", "X", "A"},
 	};
 	return names[pad_kind][n];
 }
@@ -1561,6 +1741,35 @@ static bool key_pressed(const struct key *k)
 		if (slots[i].down == k)
 			return true;
 	return false;
+}
+
+/* A hint of color shows which hand reaches what. Each key belongs to one stick, but the
+ * trackpads overlap in the middle, and there the colors fade into each other. */
+static void tint_key(cairo_t *c, const struct key *k, double x, double y, double w, double h)
+{
+	const double strength = .15;
+	if (!cfg.tint[0] && !cfg.tint[1])
+		return;
+	uint32_t col[2];
+	double a[2];
+	for (int i = 0; i < 2; i++) {
+		int t = cfg.tint[i] ? cfg.tint[i] : cfg.tint[!i]; /* none fades out, not to black */
+		col[i] = tints[t].rgb;
+		a[i] = cfg.tint[i] ? strength : 0;
+	}
+	if (pad_kind != KIND_DECK && cfg.sticks && k->type != SPACE) {
+		int i = !left_hand(k);
+		color(c, col[i], a[i]);
+	} else {
+		cairo_pattern_t *p = cairo_pattern_create_linear(panel_w * .45, 0, panel_w * .55, 0);
+		for (int i = 0; i < 2; i++)
+			cairo_pattern_add_color_stop_rgba(p, i, (col[i] >> 16) / 255., (col[i] >> 8 & 255) / 255.,
+							  (col[i] & 255) / 255., a[i]);
+		cairo_set_source(c, p);
+		cairo_pattern_destroy(p);
+	}
+	cairo_rectangle(c, x, y, w, h);
+	cairo_fill(c);
 }
 
 static void draw_key(cairo_t *c, struct key *k, int64_t now)
@@ -1575,6 +1784,13 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	bool grip_on = m >= 0 && mod_grip[m];
 	if (m >= 0 && (is_mod(k) || grip_on))
 		tog = mods[m] | (grip_on ? 2 : 0);
+	if (k->type == LABEL) {
+		color(c, COL_TEXT, .7);
+		text(c, settings[k->code].title, 13, weight, x + 10, w - 20, 0, cy);
+		return;
+	}
+	if (k->type == OPTION && setting_now(k->code / 16) == k->code % 16)
+		tog = 2;
 	bool hot = slots[S_LEFT].hover == k || slots[S_RIGHT].hover == k || slots[S_POINTER].hover == k ||
 		   (k == focus && !pads_active() && (hid >= 0 || pads_count()));
 
@@ -1590,6 +1806,8 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		bg = 0xffffff;
 		fg = glyph = COL_KEY;
 	}
+	if (hot && k->type == OPTION && tog)
+		fg = COL_ACCENT;
 	if (key_pressed(k) || now - k->flash < 90) {
 		bg = COL_ACCENT;
 		fg = glyph = COL_TEXT;
@@ -1597,6 +1815,8 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	color(c, bg, 1);
 	cairo_rectangle(c, x, y, w, h);
 	cairo_fill(c);
+	if (!on_settings() && (bg == COL_KEY || bg == COL_SPECIAL))
+		tint_key(c, k, x, y, w, h);
 	color(c, fg, 1);
 
 	bool l_free = !slots[S_LEFT].active || !cfg.trigger_click;
@@ -1606,14 +1826,15 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	/* What holding a key does, and the back button for the same: small, bottom right, where
 	 * other keys have their AltGr character. The top of a key is for Shift, as in Steam. */
 	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
-	double hint = y + h - 8, hint_w = w - 4;
+	double z = 1 / zoom(); /* our small hints stay small, to leave Steam's labels their room */
+	double hint = y + h - 8 * z, hint_w = w - 4 * z;
 	if (back && cfg.grips && pad_kind == KIND_DECK && (!steam_running || steam_grips()) && !(k->type == PASTE && (fn || shift))) {
 		color(c, tog || hot ? fg : glyph, 1);
-		rounded(c, x + w - 18, hint - 5.5, 15, 11, 3);
+		rounded(c, x + w - 18 * z, hint - 5.5 * z, 15 * z, 11 * z, 3 * z);
 		cairo_fill(c);
 		color(c, bg, 1);
-		text(c, back, 8, PANGO_WEIGHT_BOLD, x + w - 18, 15, .5, hint);
-		hint_w = w - 21;
+		text(c, back, 8 * z, PANGO_WEIGHT_BOLD, x + w - 18 * z, 15 * z, .5, hint);
+		hint_w = w - 21 * z;
 	}
 	color(c, fg, 1);
 	if (m >= 0 && (is_mod(k) || grip_on)) {
@@ -1622,7 +1843,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	}
 	if ((m >= 0 && !(k->type == PASTE && (fn || shift))) || (k->type == TAB && !fn)) { /* when held */
 		color(c, fg, .45);
-		text(c, m >= 0 ? mod_name[m] : "Esc", 9, weight, x, hint_w, 1, hint);
+		text(c, m >= 0 ? mod_name[m] : "Esc", 9 * z, weight, x, hint_w, 1, hint);
 		color(c, fg, 1);
 	}
 	switch (k->type) {
@@ -1699,7 +1920,35 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		icon_emoji(c, cx, cy);
 		break;
 	case GLOBE:
+		if (shift) {
+			text(c, "Settings", 12, weight, x, w, .5, cy);
+			break;
+		}
 		icon_globe(c, cx, cy);
+		color(c, fg, .45);
+		text(c, "Settings", 9 * z, weight, x, w, .5, y + 6);
+		break;
+	case OPTION: {
+		const char *t = settings[k->code / 16].choice[k->code % 16];
+		if (k->code / 16 <= TINT_RIGHT && k->code % 16) {
+			cairo_arc(c, x + 16, cy, 6, 0, 2 * M_PI);
+			color(c, tints[k->code % 16].rgb, 1);
+			cairo_fill_preserve(c);
+			color(c, fg, .6);
+			cairo_set_line_width(c, 1);
+			cairo_stroke(c);
+			color(c, fg, 1);
+			text(c, t, 13, weight, x + 28, w - 32, 0, cy);
+		} else {
+			text(c, t, 13, weight, x, w, .5, cy);
+		}
+		break;
+	}
+	case DONE:
+		text(c, "Done", 13, PANGO_WEIGHT_MEDIUM, x, w, .5, cy);
+		badge(c, button(N_B), x + 6, bl, hot ? fg : glyph, bg);
+		break;
+	case LABEL:
 		break;
 	case ARROW_LEFT: case ARROW_RIGHT: {
 		if (fn) {
@@ -1735,18 +1984,18 @@ static void draw(cairo_t *c)
 	cairo_paint(c);
 	cairo_set_operator(c, CAIRO_OPERATOR_OVER);
 	cairo_translate(c, panel_x, 0);
-	cairo_rectangle(c, 0, 0, panel_w, PANEL_H);
+	cairo_rectangle(c, 0, 0, panel_w, PANEL_H + 1); /* the last pixel row may be half a unit */
 	cairo_clip(c);
 	color(c, COL_PANEL, 1);
 	cairo_paint(c);
 
-	for (int i = 0; i < NKEYS; i++)
-		if (shown(&keys[i]))
-			draw_key(c, &keys[i], now);
+	for (int i = 0; i < NBOARD; i++)
+		if (shown(&board[i]))
+			draw_key(c, &board[i], now);
 
 	/* The white pulse that spreads out from a key as it is pressed. */
-	for (int i = 0; i < NKEYS; i++) {
-		struct key *k = &keys[i];
+	for (int i = 0; i < NBOARD; i++) {
+		struct key *k = &board[i];
 		double t = (now - k->flash) / (double)FLASH;
 		if (!shown(k) || !k->flash || t >= 1)
 			continue;
@@ -1779,7 +2028,8 @@ static void draw(cairo_t *c)
 		double x = fmax(lo + r, fmin(s->x, hi - r)), y = fmax(r, fmin(s->y, PANEL_H - r));
 		cairo_push_group(c);
 		cairo_arc(c, x, y, 10 * f, 0, 2 * M_PI);
-		color(c, COL_ACCENT, 1);
+		int tint = cfg.tint[i == S_RIGHT];
+		color(c, tint ? tints[tint].rgb : COL_ACCENT, 1);
 		cairo_fill_preserve(c);
 		color(c, 0, 1);
 		cairo_set_line_width(c, 3 * f);
@@ -1850,7 +2100,7 @@ static void render(void)
 	if (!surface || !configured || frame_cb || !dirty)
 		return;
 	int s = viewport ? scale120 : 120;
-	int w = (surf_w * s + 60) / 120, h = (PANEL_H * s + 60) / 120;
+	int w = (surf_w * s + 60) / 120, h = (panel_h() * s + 60) / 120;
 	struct buffer *b = buffer_get(w, h);
 	if (!b)
 		return;
@@ -1858,12 +2108,12 @@ static void render(void)
 	layout();
 	cairo_surface_t *cs = cairo_image_surface_create_for_data(b->map, CAIRO_FORMAT_ARGB32, w, h, w * 4);
 	cairo_t *c = cairo_create(cs);
-	cairo_scale(c, (double)w / surf_w, (double)h / PANEL_H);
+	cairo_scale(c, w * zoom() / surf_w, h * zoom() / panel_h());
 	draw(c);
 	cairo_destroy(c);
 	cairo_surface_destroy(cs);
 	if (viewport)
-		wp_viewport_set_destination(viewport, surf_w, PANEL_H);
+		wp_viewport_set_destination(viewport, surf_w, panel_h());
 	wl_surface_attach(surface, b->wl, 0, 0);
 	wl_surface_damage_buffer(surface, 0, 0, w, h);
 	frame_cb = wl_surface_frame(surface);
@@ -1877,11 +2127,11 @@ static void layer_configure(void *d, struct zwlr_layer_surface_v1 *l, uint32_t s
 	(void)d, (void)h;
 	zwlr_layer_surface_v1_ack_configure(l, serial);
 	surf_w = w ? w : PANEL_MAX_W;
-	panel_w = surf_w < PANEL_MAX_W ? surf_w : PANEL_MAX_W;
-	panel_x = floor((surf_w - panel_w) / 2);
+	panel_w = (surf_w < PANEL_MAX_W ? surf_w : PANEL_MAX_W) / zoom();
+	panel_x = floor((surf_w - panel_w * zoom()) / 2) / zoom();
 	/* On wide monitors the sides are see-through; let clicks pass there. */
 	struct wl_region *r = wl_compositor_create_region(compositor);
-	wl_region_add(r, panel_x, 0, panel_w, PANEL_H);
+	wl_region_add(r, panel_x * zoom(), 0, panel_w * zoom(), panel_h());
 	wl_surface_set_input_region(surface, r);
 	wl_region_destroy(r);
 	configured = dirty = true;
@@ -2128,7 +2378,7 @@ static void overlay_create(void)
 	layer = zwlr_layer_shell_v1_get_layer_surface(layer_shell, surface, NULL,
 						      ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "deckboard");
 	zwlr_layer_surface_v1_add_listener(layer, &layer_listener, NULL);
-	zwlr_layer_surface_v1_set_size(layer, 0, PANEL_H);
+	zwlr_layer_surface_v1_set_size(layer, 0, panel_h());
 	zwlr_layer_surface_v1_set_anchor(layer,
 		(cfg.top ? ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP : ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) |
 		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -2162,6 +2412,7 @@ static void now_hidden(void)
 	if (!visible)
 		return;
 	visible = false;
+	settings_show(false);
 	shield_close();
 	force_store();
 	if (caps)
@@ -2192,10 +2443,10 @@ static void panel_fill(void)
 	surface = panel_surface;
 	surface_scaling();
 	struct wl_region *r = wl_compositor_create_region(compositor);
-	wl_region_add(r, 0, 0, surf_w, PANEL_H);
+	wl_region_add(r, 0, 0, surf_w, panel_h());
 	wl_surface_set_input_region(surface, r);
 	wl_region_destroy(r);
-	panel_w = surf_w;
+	panel_w = surf_w / zoom();
 	panel_x = 0;
 	configured = dirty = true;
 	layout();
@@ -2215,9 +2466,9 @@ static void panel_park(void)
 	wl_surface_commit(panel_surface);
 }
 
-static void move_panel(void)
+/* At the same or another place, in the same or another size. */
+static void reopen(void)
 {
-	cfg.top = !cfg.top;
 	now_hidden();
 	surface_destroy();
 	if (panel && !cfg.top) {
@@ -2228,6 +2479,12 @@ static void move_panel(void)
 		overlay_create();
 	}
 	now_visible();
+}
+
+static void move_panel(void)
+{
+	cfg.top = !cfg.top;
+	reopen();
 }
 
 /* ================= KDE virtual keyboard ================= */
@@ -2386,7 +2643,7 @@ static void t_down(void *d, struct wl_touch *t, uint32_t se, uint32_t ti, struct
 		if (!slots[i].active) {
 			slots[i].active = true;
 			slots[i].touch_id = id;
-			slot_move(&slots[i], wl_fixed_to_double(x) - panel_x, wl_fixed_to_double(y));
+			slot_move(&slots[i], wl_fixed_to_double(x) / zoom() - panel_x, wl_fixed_to_double(y) / zoom());
 			slot_down(&slots[i], slots[i].hover);
 			return;
 		}
@@ -2406,7 +2663,7 @@ static void t_motion(void *d, struct wl_touch *t, uint32_t ti, int32_t id, wl_fi
 	(void)d, (void)t, (void)ti;
 	struct slot *s = touch_slot(id);
 	if (s)
-		slot_move(s, wl_fixed_to_double(x) - panel_x, wl_fixed_to_double(y));
+		slot_move(s, wl_fixed_to_double(x) / zoom() - panel_x, wl_fixed_to_double(y) / zoom());
 }
 static void t_frame(void *d, struct wl_touch *t) { (void)d, (void)t; }
 static void t_cancel(void *d, struct wl_touch *t)
@@ -2511,7 +2768,7 @@ static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl
 	}
 	ptr_x = nx;
 	ptr_y = ny;
-	slot_move(&slots[S_POINTER], nx - panel_x, ny);
+	slot_move(&slots[S_POINTER], nx / zoom() - panel_x, ny / zoom());
 }
 static void p_button(void *d, struct wl_pointer *p, uint32_t se, uint32_t t, uint32_t b, uint32_t st)
 {
@@ -2524,7 +2781,7 @@ static void p_button(void *d, struct wl_pointer *p, uint32_t se, uint32_t t, uin
 	if (!surface || !ptr_serial || b != BTN_LEFT || (st && mouse_is_thumb()))
 		return;
 	if (st && !ptr_moved) /* clicked without moving first */
-		slot_move(s, ptr_x - panel_x, ptr_y);
+		slot_move(s, ptr_x / zoom() - panel_x, ptr_y / zoom());
 	if (st)
 		slot_down(s, s->hover);
 	else
@@ -2733,6 +2990,18 @@ static void watch_steam_keyboard(bool on)
 	sd_bus_flush(bus);
 }
 
+static void with_steam_changed(void)
+{
+	if (!steam_running)
+		return;
+	watch_steam_keyboard(!stay_away());
+	shield_close();
+	if (stay_away())
+		hide();
+	else
+		shield_open();
+}
+
 /* ================= environment ================= */
 
 static bool find_steam(void)
@@ -2779,13 +3048,8 @@ static void add_steam_fonts(void)
 
 static void load_config(void)
 {
-	char path[512], line[256], name[64], val[64];
-	const char *x = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-	if (x && *x)
-		snprintf(path, sizeof path, "%s/deckboard/config", x);
-	else
-		snprintf(path, sizeof path, "%s/.config/deckboard/config", home ? home : "");
-	FILE *f = fopen(path, "r");
+	char line[256], name[64], val[64];
+	FILE *f = fopen(config_path(), "r");
 	if (!f)
 		return;
 	while (fgets(line, sizeof line, f)) {
@@ -2804,7 +3068,15 @@ static void load_config(void)
 			cfg.chord = atoi(val);
 		else if (!strcmp(name, "grips"))
 			cfg.grips = atoi(val);
-		else if (!strcmp(name, "sticks"))
+		else if (!strcmp(name, "size"))
+			cfg.standard = !strcmp(val, "standard");
+		else if (!strcmp(name, "stick_rest"))
+			cfg.rest = 1000 * fmax(0, fmin(10, strtod(val, NULL)));
+		else if (!strncmp(name, "tint_", 5)) {
+			for (int i = 0; i < NTINTS; i++)
+				if (!strcmp(val, tints[i].name))
+					cfg.tint[!strcmp(name, "tint_right")] = i;
+		} else if (!strcmp(name, "sticks"))
 			cfg.sticks = atoi(val);
 		else if (!strcmp(name, "steam_grips"))
 			cfg.steam_grips = atoi(val);
