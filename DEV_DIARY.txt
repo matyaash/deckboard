@@ -1010,3 +1010,29 @@ STILL OPEN
   and it gives a bit over half the light. Without the lines between the keys: 97 % off,
   but the edges of the keys can't be seen. The lines are the "panel" color, 000000 = none.
 - Without Nord, all the palettes that are used have the MIT license.
+
+
+2027-01-01  v0.14.0  Color themes
+---------------------------------
+- Ten themes, chosen by the user from pictures: cards in the AppImage window with the
+  large preview, and a "Theme" row on the keyboard's settings page. Steam's look is the
+  default and did not change by a pixel (compared with 0.13.3).
+- Black has faint lines between the keys; the user preferred it to the one without.
+
+DECISIONS
+- A theme is only six colors (src/themes.h). The rest is worked out: dark text on light
+  accents, the color of the key pointed at, and how strong the small hints are. They get
+  stronger where a theme makes them hard to read. Tests check the contrast of every theme.
+- The installer window takes the colors of the theme too.
+- "System" reads KDE's settings files: kdeglobals, what the global theme sets
+  (kdedefaults), and the color scheme that they name. It looks again each time the
+  keyboard opens, so nothing has to run or listen. Light schemes work: there the key
+  pointed at is dark, not white.
+- The first time, the window shows the themes and then the other settings. Later both are
+  tabs of one page.
+- To make room for the Theme row, "Sticks rest in the middle" moved to the right.
+- THEME-LICENSES.txt names the authors of the palettes. All are MIT.
+
+STILL OPEN
+- The custom theme with a color picker, in the installer window only. That is the next step.
+- Whether "System" finds the colors on a real Deck, where Valve's own global theme is used.

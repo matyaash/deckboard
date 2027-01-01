@@ -16,7 +16,7 @@ build/%.c: proto/%.xml | build
 	wayland-scanner private-code $< $@
 build/%.o: build/%.c
 	$(CC) $(CFLAGS) -c -o $@ $<
-build/main.o: src/window.c
+build/main.o: src/window.c src/themes.h
 build/%.o: src/%.c src/deck.h src/pad.h src/typer.h src/accents.h VERSION $(HDR)
 	$(CC) $(CFLAGS) -c -o $@ $<
 build:

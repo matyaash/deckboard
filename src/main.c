@@ -38,16 +38,18 @@
 #include "viewporter.h"
 #include "wlr-layer-shell-unstable-v1.h"
 #include "xdg-output-unstable-v1.h"
+#include "themes.h"
 
 /* ---------- look (logical pixels) ---------- */
 enum { PANEL_MAX_W = 1280, CAP_H = 44, ROW_H = 47, ROWS = 5, PANEL_H = ROWS * ROW_H + 4,
        EXT_W = 48, CURSOR = 30 };
-#define COL_PANEL 0x23262e
-#define COL_KEY 0x0e141b
-#define COL_SPECIAL 0x000000
-#define COL_TEXT 0xffffff
-#define COL_ACCENT 0x1a9fff
-#define COL_GLYPH 0xb8bcbf
+/* of the theme in use */
+#define COL_PANEL look.panel
+#define COL_KEY look.key
+#define COL_SPECIAL look.special
+#define COL_TEXT look.text
+#define COL_ACCENT look.accent
+#define COL_GLYPH look.glyph
 #define FONT "Motiva Sans, Noto Sans, sans-serif"
 
 /* ---------- timing (ms) ---------- */
@@ -61,12 +63,13 @@ static struct {
 	int rest;		/* ms a stick let go stays on the middle key */
 	int standard;		/* as large as Steam's, else compact */
 	int tint[2];		/* of what the left and the right hand reach, in tints[] */
-} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 0, 1, 2000, 0, {0, 0}}; /* with_steam is off: this is a keyboard for when Steam is not there */
+	int theme;		/* in themes[] */
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 0, 1, 2000, 0, {0, 0}, STEAM_LOOK}; /* with_steam is off: this is a keyboard for when Steam is not there */
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
 	    EMOJI, GLOBE, ARROW_LEFT, ARROW_RIGHT, PASTE, CLOSE,
-	    LABEL, OPTION, DONE }; /* these on the settings page */
+	    LABEL, OPTION, STEP, DONE }; /* these on the settings page */
 struct key {
 	enum type type;
 	int code;
@@ -99,10 +102,10 @@ static const struct { const char *name; uint32_t rgb; } tints[] = {
 	{"green", 0x4cc36a}, {"red", 0xff5555}, {"teal", 0x1fc8b4},
 };
 enum { NTINTS = sizeof tints / sizeof *tints };
-enum setting { TINT_LEFT, TINT_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, NSETTINGS };
+enum setting { TINT_LEFT, TINT_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, THEME, NSETTINGS, THEME_NAME };
 static const struct {
 	const char *title, *name;		/* name: in the settings file */
-	const char *choice[NTINTS], *value[NTINTS];
+	const char *choice[NTINTS + 1], *value[NTINTS + 1];
 } settings[NSETTINGS] = {
 	{"Left hand color", "tint_left", {"None", "Purple", "Orange", "Blue", "Green", "Red", "Teal"},
 		{"none", "purple", "orange", "blue", "green", "red", "teal"}},
@@ -112,24 +115,32 @@ static const struct {
 	{"Vibration", "haptics", {"Off", "Light", "Normal", "Strong"}, {"0", "1", "2", "3"}},
 	{"Use with Steam (experimental)", "with_steam", {"Off", "Touch, mouse", "Trackpads too"}, {"0", "2", "1"}},
 	{"Size", "size", {"Compact", "Standard"}, {"compact", "standard"}},
+	{"Theme", "theme", {0}, {0}}, /* themes[] */
 };
 #define O(s, n) {OPTION, (s) * 16 + (n)}
 #define L(s, w) {LABEL, s, w}
 static struct key options[] = {
 	L(TINT_LEFT, 26), O(0, 0), O(0, 1), O(0, 2), O(0, 3), O(0, 4), O(0, 5), O(0, 6),
 	L(TINT_RIGHT, 26), O(1, 0), O(1, 1), O(1, 2), O(1, 3), O(1, 4), O(1, 5), O(1, 6),
-	L(REST, 26), O(2, 0), O(2, 1), O(2, 2), O(2, 3),
+	L(THEME, 9), {STEP, -1, 4.5}, L(THEME_NAME, 15), {STEP, 1, 4.5}, L(REST, 19), O(2, 0), O(2, 1), O(2, 2), O(2, 3),
 	L(SIZE, 9), O(5, 0), O(5, 1), L(VIBRATION, 13), O(3, 0), O(3, 1), O(3, 2), O(3, 3),
 	L(WITH_STEAM, 26), O(4, 0), O(4, 1), O(4, 2), {DONE, 0, 18.5},
 };
 #undef O
 #undef L
-static const int option_rows[ROWS + 1] = {0, 8, 16, 21, 29, sizeof options / sizeof *options};
+static const int option_rows[ROWS + 1] = {0, 8, 16, 25, 33, sizeof options / sizeof *options};
 /* What is on screen: the keys or the settings. */
 static struct key *board = keys;
 static const int *board_rows = row_start;
 #define NBOARD (board_rows[ROWS])
 static bool on_settings(void) { return board == options; }
+static struct key *option_key(enum setting s, int n)
+{
+	for (size_t i = 0; i < sizeof options / sizeof *options; i++)
+		if (options[i].type == OPTION && options[i].code == (int)s * 16 + n)
+			return &options[i];
+	return &options[1];
+}
 
 static bool have_altgr;		/* the ALTGR key is only shown for layouts that use it */
 static bool have_102nd, have_ro; /* the extra keys of European and Brazilian/Japanese keyboards */
@@ -669,6 +680,9 @@ static void type_key(struct key *k)
 	case OPTION:
 		setting_choose(k->code / 16, k->code % 16);
 		return;
+	case STEP:
+		setting_choose(THEME, (cfg.theme + k->code + NTHEMES) % NTHEMES);
+		return;
 	case DONE:
 		settings_show(false);
 		return;
@@ -713,6 +727,7 @@ static int setting_now(enum setting s)
 	case REST: return cfg.rest >= 1500 ? 3 : cfg.rest >= 750 ? 2 : cfg.rest >= 250 ? 1 : 0;
 	case VIBRATION: return cfg.haptics;
 	case SIZE: return cfg.standard;
+	case THEME: return cfg.theme;
 	case WITH_STEAM: return cfg.with_steam == 1 ? 2 : cfg.with_steam ? 1 : 0;
 	default: return 0;
 	}
@@ -754,6 +769,11 @@ static void config_store(const char *name, const char *value)
 		fprintf(stderr, "deckboard: could not save %s\n", config_path());
 }
 
+static const char *setting_value(enum setting s, int n)
+{
+	return s == THEME ? themes[n].name : settings[s].value[n];
+}
+
 static void with_steam_changed(void);
 static void reopen(void);
 static void settings_show(bool on);
@@ -766,6 +786,7 @@ static void setting_set(enum setting s, int n)
 	case REST: cfg.rest = rest[n]; break;
 	case VIBRATION: cfg.haptics = n; break;
 	case SIZE: cfg.standard = n; break;
+	case THEME: theme_use(cfg.theme = n); break;
 	case WITH_STEAM: cfg.with_steam = atoi(settings[s].value[n]); break;
 	default: break;
 	}
@@ -775,13 +796,13 @@ static void setting_set(enum setting s, int n)
 static void setting_choose(enum setting s, int n)
 {
 	setting_set(s, n);
-	config_store(settings[s].name, settings[s].value[n]);
+	config_store(settings[s].name, setting_value(s, n));
 	if (s == WITH_STEAM)
 		with_steam_changed();
 	if (s == SIZE) {
 		reopen();
 		settings_show(true);
-		focus = &options[22 + n];
+		focus = option_key(SIZE, n);
 	}
 }
 
@@ -791,7 +812,7 @@ static void settings_show(bool on)
 		return;
 	board = on ? options : keys;
 	board_rows = on ? option_rows : row_start;
-	focus = on ? &options[1 + cfg.tint[0]] : &keys[33];
+	focus = on ? option_key(TINT_LEFT, cfg.tint[0]) : &keys[33];
 	shift &= 4; /* a finger may still hold it */
 	shift_used = true;
 	fn = false;
@@ -1817,7 +1838,11 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		tog = mods[m] | (grip_on ? 2 : 0);
 	if (k->type == LABEL) {
 		color(c, COL_TEXT, .7);
-		text(c, settings[k->code].title, 13, weight, x + 10, w - 20, 0, cy);
+		bool name = k->code == THEME_NAME;
+		if (name)
+			color(c, COL_TEXT, 1);
+		text(c, name ? themes[cfg.theme].title : settings[k->code].title, name ? 14 : 13,
+		     name ? PANGO_WEIGHT_BOLD : weight, x + 10, w - 20, name ? .5 : 0, cy);
 		return;
 	}
 	if (k->type == OPTION && setting_now(k->code / 16) == k->code % 16)
@@ -1827,6 +1852,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 
 	if (tog & 6) {
 		bg = COL_ACCENT;
+		fg = glyph = look.on_accent;
 		weight = PANGO_WEIGHT_BOLD;
 	} else if (tog & 1) {
 		bg = COL_PANEL;
@@ -1834,14 +1860,14 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		weight = PANGO_WEIGHT_BOLD;
 	}
 	if (hot) {
-		bg = 0xffffff;
+		bg = look.hot;
 		fg = glyph = COL_KEY;
 	}
-	if (hot && k->type == OPTION && tog)
+	if (hot && k->type == OPTION && tog && contrast(COL_ACCENT, look.hot) >= 2.4)
 		fg = COL_ACCENT;
 	if (key_pressed(k) || now - k->flash < 90) {
 		bg = COL_ACCENT;
-		fg = glyph = COL_TEXT;
+		fg = glyph = look.on_accent;
 	}
 	color(c, bg, 1);
 	cairo_rectangle(c, x, y, w, h);
@@ -1873,7 +1899,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		return;
 	}
 	if ((m >= 0 && !(k->type == PASTE && (fn || shift))) || (k->type == TAB && !fn)) { /* when held */
-		color(c, fg, .45);
+		color(c, fg, look.faint);
 		text(c, m >= 0 ? mod_name[m] : "Esc", 9 * z, weight, x, hint_w, 1, hint);
 		color(c, fg, 1);
 	}
@@ -1894,12 +1920,12 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		} else {
 			text(c, main, 18, weight, x, w, .5, cy + 7);
 			key_label(k->code, true, caps, false, alt, sizeof alt);
-			color(c, fg, .45);
+			color(c, fg, look.faint);
 			text(c, alt, 14, weight, x, w, .5, y + 11);
 		}
 		if (have_altgr && !altgr && key_label(k->code, shift, caps, true, ag, sizeof ag) &&
 		    strcmp(ag, main)) {
-			color(c, fg, .45);
+			color(c, fg, look.faint);
 			text(c, ag, 9, weight, x, w - 4, 1, y + h - 9);
 		}
 		break;
@@ -1933,7 +1959,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	case SPACE:
 		badge(c, button(N_Y), x + 6, bl, glyph, bg);
 		if (layout_name()) {
-			color(c, fg, .45);
+			color(c, fg, look.faint);
 			text(c, layout_name(), 12, weight, x + 40, w - 80, .5, cy);
 		}
 		break;
@@ -1943,7 +1969,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	case PASTE:
 		text(c, fn || shift ? "Fn" : "Paste", 12, weight, x, w, .5, fn || shift ? cy : cy + 5);
 		if (!fn && !shift) {
-			color(c, fg, .45);
+			color(c, fg, look.faint);
 			text(c, "Fn", 11, weight, x, w, .5, y + 8);
 		}
 		break;
@@ -1956,7 +1982,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 			break;
 		}
 		icon_globe(c, cx, cy);
-		color(c, fg, .45);
+		color(c, fg, look.faint);
 		text(c, "Settings", 9 * z, weight, x, w, .5, y + 6);
 		break;
 	case OPTION: {
@@ -1975,6 +2001,9 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		}
 		break;
 	}
+	case STEP:
+		icon_arrow(c, cx, cy, k->code < 0 ? M_PI : 0, 7);
+		break;
 	case DONE:
 		text(c, "Done", 13, PANGO_WEIGHT_MEDIUM, x, w, .5, cy);
 		badge(c, button(N_B), x + 6, bl, hot ? fg : glyph, bg);
@@ -1990,7 +2019,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		double vert = k->type == ARROW_LEFT ? -M_PI / 2 : M_PI / 2;
 		icon_arrow(c, cx, shift ? cy : cy + 7, shift ? vert : side, 7);
 		if (!shift) {
-			color(c, fg, .45);
+			color(c, fg, look.faint);
 			icon_arrow(c, cx, y + 10, vert, 5);
 		}
 		break;
@@ -2000,7 +2029,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 			text(c, "Move", 12, weight, x, w, .5, cy);
 		} else {
 			icon_hide(c, cx, cy + 6);
-			color(c, fg, .45);
+			color(c, fg, look.faint);
 			text(c, "Move", 11, weight, x, w, .5, y + 8);
 		}
 		break;
@@ -2031,7 +2060,7 @@ static void draw(cairo_t *c)
 		if (!shown(k) || !k->flash || t >= 1)
 			continue;
 		double s = 1 + t / 2, w = (k->width - 3) * s, h = CAP_H * s;
-		color(c, 0xffffff, .3 * (1 - t));
+		color(c, look.hot, .3 * (1 - t));
 		rounded(c, k->x + 2 + (k->width - 3 - w) / 2, k->y + 1 + (CAP_H - h) / 2, w, h, 6);
 		cairo_fill(c);
 		dirty = true;
@@ -2041,10 +2070,10 @@ static void draw(cairo_t *c)
 		struct slot *s = &slots[i];
 		for (int v = 0; v < s->nvar; v++) {
 			bool sel = v == s->sel;
-			color(c, sel ? 0xffffff : COL_ACCENT, 1);
+			color(c, sel ? look.hot : COL_ACCENT, 1);
 			cairo_rectangle(c, s->ext_x + v * EXT_W, s->ext_y, EXT_W, CAP_H);
 			cairo_fill(c);
-			color(c, sel ? COL_KEY : 0xffffff, 1);
+			color(c, sel ? COL_KEY : look.on_accent, 1);
 			text(c, s->var[v].text, 18, PANGO_WEIGHT_NORMAL, s->ext_x + v * EXT_W, EXT_W,
 			     .5, s->ext_y + CAP_H / 2.);
 		}
@@ -2378,6 +2407,8 @@ static void shield_close(void)
 static void now_visible(void)
 {
 	visible = true;
+	if (cfg.theme == SYSTEM_LOOK) /* KDE's colors may have changed */
+		theme_use(SYSTEM_LOOK);
 	shield_open();
 	shown_at = now_ms();
 	focus = &keys[33];
@@ -3129,6 +3160,7 @@ static void load_config(void)
 {
 	char line[256], name[64], val[64];
 	FILE *f = fopen(config_path(), "r");
+	theme_use(cfg.theme);
 	if (!f)
 		return;
 	while (fgets(line, sizeof line, f)) {
@@ -3149,7 +3181,11 @@ static void load_config(void)
 			cfg.grips = atoi(val);
 		else if (!strcmp(name, "size"))
 			cfg.standard = !strcmp(val, "standard");
-		else if (!strcmp(name, "stick_rest"))
+		else if (!strcmp(name, "theme")) {
+			for (int i = 0; i < NTHEMES; i++)
+				if (!strcmp(val, themes[i].name))
+					theme_use(cfg.theme = i);
+		} else if (!strcmp(name, "stick_rest"))
 			cfg.rest = 1000 * fmax(0, fmin(10, strtod(val, NULL)));
 		else if (!strncmp(name, "tint_", 5)) {
 			for (int i = 0; i < NTINTS; i++)

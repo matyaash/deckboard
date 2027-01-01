@@ -17,10 +17,10 @@ Download **[Deckboard-x86_64.AppImage](https://github.com/matyaash/deckboard/rel
 and open it. If KDE does not want to run it: right click > Properties > Permissions > allow executing. It unpacks the
 keyboard into your home folder; open it again to update or remove it.
 
-It starts with a short introduction, installs the keyboard, and then lets you choose size, colors,
+It starts with a short introduction, installs the keyboard, and then lets you choose a theme, size,
 vibration and the rest with a live preview. Or keep the defaults. Open it again to change them.
 
-![Choosing the settings with a live preview](docs/images/installer-settings.png)
+![Choosing a theme with a live preview](docs/images/installer-themes.png)
 
 Keep the AppImage. When it is replaced by a newer one, by its own "Check for updates" or by
 [Gear Lever](https://github.com/mijorus/gearlever), the keyboard follows at the next login or when you open it. If
@@ -135,6 +135,7 @@ counts at once and is saved.
 
 | Setting | Choices |
 |---|---|
+| Theme | see [Themes](#themes) |
 | Left / right hand color | a hint of color on the keys that hand reaches, and on its cursor; none by default |
 | Sticks rest in the middle | how long after letting go a trigger still types there, instead of Shift or Enter: off, 0.5, 1 or 2 seconds |
 | Size | compact, or standard: as large as Steam's keyboard |
@@ -149,8 +150,21 @@ The standard size:
 
 ![Deckboard as large as Steam's keyboard](docs/images/standard-size.png)
 
+The same settings in the window of the AppImage:
+
+![The settings in the AppImage's window](docs/images/installer-settings.png)
+
 These and a few more are in `~/.config/deckboard/config`. After changing that file by hand, run
 `~/.local/share/deckboard/current/setup.sh restart`.
+
+## Themes
+
+Steam's look is the default. Nine more are in the window of the AppImage, and under "Theme" on the settings page:
+
+![All ten themes](docs/images/themes.png)
+
+- **System** follows KDE's color scheme and accent, light or dark. A change there counts when the keyboard opens next.
+- **Black** keeps most of the keyboard's pixels switched off on an OLED screen.
 
 ## Languages
 
@@ -227,5 +241,5 @@ second line tests it as a virtual keyboard and needs Plasma 6.
 
 ## License
 
-[BSD 2-Clause](LICENSE). The Wayland protocol files (`proto/*.xml` and `tests/*.xml`) come from other projects and
+[BSD 2-Clause](LICENSE). Some themes use the colors of well-known palettes, see [THEME-LICENSES.txt](THEME-LICENSES.txt). The Wayland protocol files (`proto/*.xml` and `tests/*.xml`) come from other projects and
 keep their own, similarly open licenses, which are written in each file.

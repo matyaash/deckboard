@@ -547,7 +547,7 @@ def test_settings():
     def at(x, y): d.left(*L(x, y)); d.tap("LCLICK"); d.left()
     def atr(x, y): d.right(*R(x, y)); d.tap("RCLICK"); d.right()
     at(*SH); d.shot("us-shift"); at(*G); d.shot("settings"); check("settings: Shift + globe opens them and types nothing", d.keys(), "")
-    at(OX(1, 7), ROW[0]); atr(OX(4, 7), ROW[1]); atr(OX(2, 4), ROW[2]); atr(VX(1), ROW[3]); d.shot("settings-chosen")
+    at(OX(1, 7), ROW[0]); atr(OX(4, 7), ROW[1]); atr(665 + 2.5 * 153, ROW[2]); atr(VX(1), ROW[3]); d.shot("settings-chosen")
     check("settings: saved, the rest of the file is kept", conf(), "# mine\nhaptics = 1\npad_scale = 1.0\ntint_left = purple\ntint_right = green\nstick_rest = 1\n")
     d.tap("X", "Y", "R2", "L2", "L3"); d.tap("R5"); at(100, ROW[2]); check("settings: buttons and titles type nothing", d.keys(), "")
     d.tap("B"); check("settings: B goes back to the keys", d.visible(), True); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.right(*R(KX["p"], ROW[1])); d.shot("tint-deck"); d.left(); d.right()
@@ -578,10 +578,36 @@ def test_settings():
     d.axis(17, 1); d.axis(17, 0); d.pad("SOUTH"); d.keys(); d.pad("EAST"); check("settings: with a gamepad too", (d.visible(), "tint_right = orange" in conf()), (True, True))
     d.pad("EAST"); check("settings: B then closes the keyboard", d.visible(), False); d.close()
 
+def test_themes():
+    conf = lambda: open(P("cfg/deckboard/config")).read(); top = 800 - 239
+    import re
+    lum = lambda c: sum(k * (v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), ((c >> s & 255) / 255 for s in (16, 8, 0))))
+    con = lambda a, b: (max(lum(a), lum(b)) + .05) / (min(lum(a), lum(b)) + .05); mix = lambda a, b, t: sum(round((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s for s in (16, 8, 0))
+    T_ = {n: [int(x, 16) for x in c.split(", ")] for n, c in re.findall(r'"(\w+)", "[^"]*", \{(0x.*?)\}\}', open(ROOT + "/src/themes.h").read())}
+    check("themes: nine with colors of their own", len(T_), 9)
+    check("themes: letters are easy to read", [n for n, c in T_.items() if min(con(c[3], c[1]), con(c[3], c[2])) < 7], []); check("themes: the small hints can be read", [n for n, c in T_.items() if con(mix(c[1], c[3], .8), c[1]) < 4.3], [])
+    d = Desk(); d.chord(); d.keys(); hx = lambda c: f"{c:06x}"
+    def at(x, y): d.left(*L(x, y)); d.tap("LCLICK"); d.left()
+    key = lambda: (d.pixel(3, top + 1), d.pixel(700, top + ROW[4] + 12)) # between the keys, and the space bar
+    look = lambda n: (hx(T_[n][0]), hx(T_[n][1]))
+    check("themes: Steam's look to begin with", key(), look("steam")); at(90, ROW[3]); at(158, ROW[4]); at(393, ROW[2]); at(393, ROW[2]); d.shot("theme-settings"); d.tap("B")
+    check("themes: two steps to Black, saved", (key(), "theme = black\n" in conf(), d.keys()), (look("black"), True, "")); d.shot("theme-black")
+    at(90, ROW[3]); at(158, ROW[4]); at(144, ROW[2]); at(144, ROW[2]); at(144, ROW[2]); d.tap("B"); check("themes: back past the first to the last", (key(), "theme = everforest\n" in conf()), (look("everforest"), True)); d.close()
+    # KDE's colors: a scheme that is only named, then an accent, a light one, and nonsense
+    os.makedirs(P(".local/share/color-schemes"), exist_ok=True); g = P("cfg/kdeglobals")
+    scheme = lambda n, w, v, t: open(P(f".local/share/color-schemes/{n}.colors"), "w").write(f"[Colors:Window]\nBackgroundNormal={w}\nForegroundNormal={t}\n\n[Colors:Window][Inactive]\nBackgroundNormal=1,2,3\n[Colors:View]\nBackgroundNormal={v}\n[Colors:Selection]\nBackgroundNormal=200,0,0\n")
+    scheme("Mine", "40,30,20", "10,5,0", "250,250,250"); scheme("Light", "239,240,241", "255,255,255", "35,38,41")
+    d = Desk(config="theme = system\n"); d.chord(); check("system: Breeze Dark when KDE says nothing", key()[1], "202326"); d.chord()
+    caps = lambda: (d.tap("L3"), time.sleep(.3), d.pixel(5, top + 2 * 47 + 6), d.tap("L3"))[2]
+    open(g, "w").write("[General]\nColorScheme=Mine\n"); d.chord(); check("system: KDE's scheme, at the next opening", (key()[1], caps()), ("281e14", "c80000")); d.chord()
+    open(g, "w").write("[General]\nAccentColor=0,120,60\nColorScheme=Mine\n"); d.chord(); check("system: and its accent", caps(), "00783c"); d.chord()
+    open(g, "w").write("[General]\nColorScheme=Light\n"); d.chord(); d.left(*L(KX["w"], ROW[1])); d.shot("theme-light"); check("system: a light one, the key pointed at is dark", (key()[1], d.pixel(round(KX["w"]) + 25, top + ROW[1] - 15)), ("eff0f1", "232629")); d.left(); d.chord()
+    open(g, "w").write("[General]\nColorScheme=../Mine\n[Colors:Window]\nBackgroundNormal=x\n"); d.chord(); check("system: nonsense is ignored", key()[1], "202326"); d.close(); os.unlink(g)
+
 def test_window():
     """The window of the AppImage. Its work is done by a pretend script."""
-    A = dict(NEXT=1, BACK=2, CLOSE=3, INSTALL=4, SAVE=5, KEEP=6, KDE=7, LOOK=8, TO_REMOVE=9, SETTINGS=10, INTRO=11, HOME=12, UPDATE=13, REMOVE=14)
-    PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage", "update", "remove", "gone"]; C = lambda s, n: 100 + s * 16 + n
+    A = dict(NEXT=1, BACK=2, CLOSE=3, INSTALL=4, SAVE=5, KEEP=6, KDE=7, LOOK=8, TO_REMOVE=9, SETTINGS=10, INTRO=11, HOME=12, UPDATE=13, REMOVE=14, T_THEMES=15, T_SETTINGS=16)
+    PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage", "update", "remove", "gone", "fetched", "themes"]; C = lambda s, n: 100 + s * 16 + n
     d = Desk(); conf = P("cfg/deckboard/config"); os.makedirs(P("bin"), exist_ok=True)
     def script(name, text): open(P(name), "w").write("#!/bin/bash\n" + text); os.chmod(P(name), 0o755)
     script("bin/systemsettings", f'echo "$@" >"{P("kdepage")}"\n')
@@ -608,17 +634,18 @@ def test_window():
     check("window: then the ways to use it", go("NEXT"), "ways"); d.shot("window-ways"); check("window: and back", (go("BACK"), go("NEXT")), ("intro", "ways"))
     check("window: nothing is installed before", os.path.exists(P("did")), False)
     check("window: installs", go("INSTALL", .1), "busy"); time.sleep(.7); d.shot("window-trouble"); check("window: shows what is missing", (page(), did()), ("trouble", ["--install-only"]))
-    check("window: then the settings", go("SETTINGS"), "settings"); d.shot("window-settings"); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
+    check("window: then the themes", go("SETTINGS"), "themes"); d.shot("window-themes"); was = d.pixel(700, 90); go(C(6, 2)); d.shot("window-black"); check("window: a theme changes the window too", (was, d.pixel(700, 90)), ("23262e", "1c1f23")); go(C(6, 4))
+    check("window: the other settings next", go("T_SETTINGS"), "settings"); d.shot("window-settings"); check("window: there and back", (go("T_THEMES"), go("T_SETTINGS")), ("themes", "settings")); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
     spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
     was = look(285, 75 + 320); go(C(0, 1)); go(C(1, 6)); check("window: and so does a color", look(285, 75 + 320) != was, True); go(C(3, 3)); d.shot("window-chosen")
     check("window: nothing is saved yet", open(conf).read(), orig)
     script("script", f'echo "$1" >>"{P("did")}"\n'); check("window: Save", (go("SAVE", .5), did()), ("ready", ["--install-only", "--restart"])); d.shot("window-ready")
-    new = open(conf).read(); check("window: only the choices changed in the file", [l for l in new.splitlines() if l not in orig.splitlines()], ["size = standard", "haptics = 3", "tint_left = purple", "tint_right = teal"])
+    new = open(conf).read(); check("window: only the choices changed in the file", [l for l in new.splitlines() if l not in orig.splitlines()], ["size = standard", "theme = ember", "haptics = 3", "tint_left = purple", "tint_right = teal"])
     go_end = lambda a: (click(a), w.wait(3))[1]
     check("window: opens KDE's page", (go_end("KDE"), time.sleep(.2), open(P("kdepage")).read().strip()), (0, None, "kcm_virtualkeyboard"))
     w = start("manage", "0.13.0"); d.shot("window-manage"); check("window: when installed", page(), "manage"); check("window: the introduction again", (go("INTRO"), go("NEXT"), go("HOME")), ("intro", "ways", "manage"))
-    go("SETTINGS"); go(C(5, 0)); go(C(0, 3)); check("window: Keep changes nothing", (go("KEEP"), open(conf).read() == new, len(did())), ("manage", True, 2))
-    go("SETTINGS"); d.shot("window-kept"); go(C(2, 0)); check("window: saving from there", (go("SAVE", .5), "stick_rest = 0\n" in open(conf).read(), len(did())), ("manage", True, 3))
+    go("SETTINGS"); go(C(6, 7)); go("T_SETTINGS"); go(C(5, 0)); go(C(0, 3)); check("window: Keep changes nothing", (go("KEEP"), open(conf).read() == new, len(did())), ("manage", True, 2))
+    go("SETTINGS"); go("T_SETTINGS"); d.shot("window-kept"); go(C(2, 0)); check("window: saving from there", (go("SAVE", .5), "stick_rest = 0\n" in open(conf).read(), len(did())), ("manage", True, 3))
     # updates: nothing new, no internet, a new one
     script("script", "true\n"); check("window: no update", go("LOOK", .5), "manage"); d.shot("window-newest")
     script("script", "echo no internet; exit 1\n"); check("window: looking fails, and back", (go("LOOK", .5), go("HOME")), ("trouble", "manage"))
@@ -627,7 +654,7 @@ def test_window():
     # opened with another version installed
     script("script", f'echo "$1" >>"{P("did")}"; echo "Installed"\n'); w = start("update", "0.12.0"); d.shot("window-update"); check("window: another version is installed", page(), "update")
     check("window: Remove asks first, Cancel goes back", (go("TO_REMOVE"), go("HOME"), did()[-1]), ("remove", "update", "--fetch"))
-    check("window: updates, then offers introduction and settings", (go("UPDATE", .5), did()[-1], go("INTRO"), go("NEXT"), go("HOME"), go("SETTINGS"), go("KEEP")), ("manage", "--install-only", "intro", "ways", "manage", "settings", "manage")); d.shot("window-updated"); go_end("CLOSE")
+    check("window: updates, then offers introduction and settings", (go("UPDATE", .5), did()[-1], go("INTRO"), go("NEXT"), go("HOME"), go("SETTINGS"), go("KEEP")), ("manage", "--install-only", "intro", "ways", "manage", "themes", "manage")); d.shot("window-updated"); go_end("CLOSE")
     w = start("update", "0.12.0"); check("window: Not now just closes", go_end("CLOSE"), 0); w = start("update", "99.0.0"); d.shot("window-older"); go_end("CLOSE")
     script("script", f'echo "$1" >>"{P("did")}"; sleep 1; echo "PROBLEM: something"; echo "Last step: pick it"\n'); w = start("now", "0.12.0"); check("window: installs at once after a download", (page(), did()[-1]), ("busy", "--install-only"))
     d.msg('[title="Deckboard"]', "kill"); time.sleep(1.2); check("window: closing waits for the work", (w.poll(), page()), (None, "trouble")); check("window: says that it is not picked yet", go("HOME"), "manage"); d.shot("window-unpicked")

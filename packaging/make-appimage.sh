@@ -15,7 +15,7 @@ fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runti
 	2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 chmod +x "$tools/appimagetool"
 d=build/Deckboard.AppDir; rm -rf "$d"; mkdir -p "$d/pkg"
-cp build/deckboard VERSION DEV_DIARY.txt LICENSE packaging/{setup.sh,appimage.sh,config.example,deckboard.svg} "$d/pkg/"; strip "$d/pkg/deckboard"
+cp build/deckboard VERSION DEV_DIARY.txt LICENSE THEME-LICENSES.txt packaging/{setup.sh,appimage.sh,config.example,deckboard.svg} "$d/pkg/"; strip "$d/pkg/deckboard"
 cp packaging/appimage.sh "$d/AppRun"; cp packaging/deckboard.svg "$d/"; ln -s deckboard.svg "$d/.DirIcon"
 cat >"$d/deckboard-setup.desktop" <<EOF
 [Desktop Entry]

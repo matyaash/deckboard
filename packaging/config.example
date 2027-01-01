@@ -4,6 +4,9 @@
 position = bottom
 # compact, or standard: as large as Steam's keyboard on the Deck
 size = compact
+# the colors: steam, system (KDE's colors), black, abyss, ember, dracula, catppuccin,
+# solarized, gruvbox or everforest
+theme = steam
 # trackpad reach: higher means less thumb movement (0.5 to 4)
 pad_scale = 1.0
 # trackpad vibration: 0 off, 1 light, 2 normal, 3 strong
@@ -16,7 +19,7 @@ steam_x = 1
 # 1 = like the Deck's trackpads, each with its own cursor; LT / RT press the key
 # 0 = the left stick moves the highlight from key to key, like the D-pad
 sticks = 1
-# Shift + globe on the keyboard opens a page for the settings below, and for size, haptics and with_steam.
+# Shift + globe on the keyboard opens a page for the settings below, and for theme, size, haptics and with_steam.
 # seconds that a stick let go rests on the key in the middle; the triggers type there meanwhile
 stick_rest = 2
 # a hint of color for the keys each hand reaches, and its cursor:
