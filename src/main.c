@@ -166,6 +166,8 @@ struct slot {
 };
 static struct slot slots[NSLOTS];
 static struct key *focus = &keys[33]; /* 'g', as in Steam */
+/* The highlight of the D-pad and A is on from their first press until something else is used. */
+static bool by_dpad;
 
 /* ---------- state ---------- */
 static bool visible, steam_running, steam_keyboard, dirty, running = true;
@@ -981,12 +983,20 @@ static void slot_move(struct slot *s, double x, double y)
 	struct key *k = key_at(x, y);
 	if (k != s->hover && pad && cfg.haptics)
 		deck_haptic(buzzer(), id == S_RIGHT, 150 * cfg.haptics);
+	if (k != s->hover && (id != S_POINTER || (s->hover && k))) /* the mouse may just happen to be there */
+		by_dpad = false;
 	s->hover = k;
 }
 
 /* ================= controller ================= */
 
-static bool pads_active(void) { return slots[S_LEFT].active || slots[S_RIGHT].active; }
+/* The first press only shows where the highlight is. */
+static bool was_shown(void)
+{
+	bool was = by_dpad;
+	by_dpad = dirty = true;
+	return was;
+}
 
 static void navigate(int dir)
 {
@@ -1188,8 +1198,8 @@ static void controller_visible(void)
 		toggle_caps();
 	/* With a stick also A presses the key it points at, and the D-pad goes on from there. */
 	if (pressed & B(BI_A) && sticks[0].on && slots[S_LEFT].hover)
-		focus = slots[S_LEFT].hover;
-	if (pressed & B(BI_A))
+		slot_down(&slots[S_PAD], focus = slots[S_LEFT].hover);
+	else if (pressed & B(BI_A) && was_shown())
 		slot_down(&slots[S_PAD], focus);
 	if (released & B(BI_A))
 		slot_up(&slots[S_PAD]);
@@ -1206,7 +1216,8 @@ static void controller_visible(void)
 		nav_dir = dir;
 		nav_due = 0;
 		if (dir) {
-			navigate(dir);
+			if (was_shown())
+				navigate(dir);
 			nav_due = now_ms() + NAV_DELAY;
 		}
 	}
@@ -1551,8 +1562,10 @@ static void combine(void)
 		if (visible && (pressed || dpad)) {
 			int last = sticks[1].on && !sticks[1].rest &&
 				   (!sticks[0].on || sticks[0].rest || sticks[1].moved > sticks[0].moved);
-			if (dpad && sticks[last].on && !sticks[last].rest && slots[S_LEFT + last].hover)
+			if (dpad && sticks[last].on && !sticks[last].rest && slots[S_LEFT + last].hover) {
 				focus = slots[S_LEFT + last].hover;
+				by_dpad = true; /* a key was lit, so move on from it at once */
+			}
 			if (dpad || sticks[0].rest)
 				stick_mute(&sticks[0], pads.sx, pads.sy);
 			if (dpad || sticks[1].rest)
@@ -1810,7 +1823,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	if (k->type == OPTION && setting_now(k->code / 16) == k->code % 16)
 		tog = 2;
 	bool hot = slots[S_LEFT].hover == k || slots[S_RIGHT].hover == k || slots[S_POINTER].hover == k ||
-		   (k == focus && !pads_active() && (hid >= 0 || pads_count()));
+		   (k == focus && by_dpad);
 
 	if (tog & 6) {
 		bg = COL_ACCENT;
@@ -2368,6 +2381,7 @@ static void now_visible(void)
 	shield_open();
 	shown_at = now_ms();
 	focus = &keys[33];
+	by_dpad = false;
 	ignore_buttons = deck.buttons;
 	releasing = false;
 	if (hid >= 0) {
@@ -2487,6 +2501,8 @@ static void panel_park(void)
 /* At the same or another place, in the same or another size. */
 static void reopen(void)
 {
+	struct key *at = focus;
+	bool lit = by_dpad;
 	now_hidden();
 	surface_destroy();
 	if (panel && !cfg.top) {
@@ -2497,6 +2513,9 @@ static void reopen(void)
 		overlay_create();
 	}
 	now_visible();
+	if (at >= board && at < board + NBOARD) /* not from the settings, which closed */
+		focus = at;
+	by_dpad = lit;
 }
 
 static void move_panel(void)

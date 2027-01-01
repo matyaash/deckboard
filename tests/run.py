@@ -135,11 +135,18 @@ def test_controls():
     d.left(*L(KX["w"], ROW[1])); d.right(*R(KX["l"], ROW[2])); time.sleep(.1)
     check("no stray marks between the two cursors", {d.pixel(655, y) for y in range(664, 700, 2)}, {"0e141b"})
     d.left(); d.right()
+    def lit(): # the white keys of the middle row, by where they start
+        im = [d.pixel(x, 561 + round(ROW[2]) - 15) == "ffffff" for x in range(300, 900, 12)]; return [x for x in range(1, len(im)) if im[x] and not im[x - 1]]
+    check("no highlight before the D-pad or A is used", lit(), []); d.tap("A"); check("A first only shows it", (d.keys(), len(lit())), ("", 1))
     d.tap("A"); check("A types the focused key (g)", d.keys(), "g")
     d.tap("RIGHT", "A"); check("d-pad moves right", d.keys(), "h")
     d.tap("UP", "A"); k = d.keys(); check("d-pad moves up", k in ("y", "u"), True)
     d.stick = (0, -1); d.send(); d.stick = (0, 0); d.send(); d.tap("A")
     check("stick moves down", d.keys() in ("g", "h"), True)
+    d.tap("RIGHT"); d.tap("LEFT"); time.sleep(3); d.shot("lit"); before = lit(); d.left(*L(KX["w"], ROW[1])); during = lit(); d.left(); check("it stays until a trackpad is used, and is gone then", (len(before), during, lit()), (1, [], []))
+    d.tap("LEFT"); back = lit(); d.tap("A"); check("the D-pad brings it back where it was, without moving", (back == before, d.keys() in ("g", "h")), (True, True))
+    d.right(*R(KX["l"], ROW[2])); time.sleep(.1); d.tap("LEFT"); check("it also shows with a thumb resting on a pad, next to the key under that", (len(lit()), before[0] in lit()), (2, True)); d.right(); check("and lifting that changes nothing", lit(), before)
+    d.tap("RIGHT"); d.tap("MENU"); d.tap("A"); there = d.keys(); d.tap("MENU"); d.tap("A"); check("moving the keyboard keeps it", (there != "", d.keys()), (True, there)); d.tap("LEFT")
     d.tap("Y"); check("Y is Space", d.keys(), "Space")
     d.tap("X"); check("X is Backspace", d.keys(), "Bksp")
     d.down("X"); time.sleep(.75); d.up("X"); n = d.keys().split()
@@ -439,7 +446,7 @@ def test_gamepad():
     d = Desk(pad=1)
     d.pad("SOUTH", "NORTH", "EAST"); check("xbox: nothing happens while hidden", (d.keys(), d.visible()), ("", False))
     d.pad_chord(); check("xbox: Xbox button + X opens", (d.visible(), d.keys()), (True, "")); d.shot("pad-xbox")
-    d.pad("SOUTH"); check("xbox: A types the focused key", d.keys(), "g")
+    d.pad("SOUTH"); d.pad("SOUTH"); check("xbox: A shows the highlight, then types", d.keys(), "g")
     d.axis(16, 1); d.axis(16, 0); d.pad("SOUTH"); check("xbox: d-pad moves right", d.keys(), "h")
     d.axis(17, -1); d.axis(17, 0); d.pad("SOUTH"); check("xbox: d-pad moves up", d.keys() in ("y", "u"), True)
     d.axis(17, 1); d.axis(17, 0); d.axis(16, -1); d.axis(16, 0); d.pad("SOUTH"); check("xbox: d-pad moves down and left", d.keys() in ("g", "f"), True)
@@ -507,8 +514,8 @@ def test_sticks():
     for b, want in (("NORTH", "Bksp"), ("WEST", "Space")):
         point("w"); lts(); stick(0, 0, 0); point("o"); rts(); stick(1, 0, 0); d.keys(); d.pad(b); rts()
         check(f"sticks: {want} ends the resting", d.keys(), want + " Enter")
-    point("w"); lts(); stick(0, 0, 0); d.keys(); d.pad("SOUTH"); check("sticks: A too, and repeats the last key", d.keys(), "w")
-    point("w"); lts(); stick(0, 0, 0); d.axis(16, 1); d.axis(16, 0); d.keys(); d.pad("SOUTH"); check("sticks: the D-pad too, and goes on from there", d.keys(), "e")
+    point("w"); lts(); stick(0, 0, 0); d.keys(); d.pad("SOUTH"); check("sticks: A too, and shows the last key", d.keys(), ""); d.pad("SOUTH"); check("sticks: then types it", d.keys(), "w")
+    point("w"); lts(); stick(0, 0, 0); d.axis(16, 1); d.axis(16, 0); d.axis(16, 1); d.axis(16, 0); d.keys(); d.pad("SOUTH"); check("sticks: the D-pad too, and goes on from there", d.keys(), "e")
     point("t"); d.pad("NORTH"); d.keys(); lts(); check("sticks: a stick that points somewhere stays", d.keys(), "t"); home()
     stick(0, .14, .12); stick(0, .3, 0); stick(0, .14, .05); time.sleep(2.3); d.keys(); rts(); lts(); d.pad("SOUTH")
     check("sticks: two seconds also when it stops beside the middle", d.keys().split()[0], "Enter"); home()
@@ -523,7 +530,7 @@ def test_sticks():
     point("a"); lts(); check("sticks: until it is moved", d.keys(), "a"); home()
     point("w"); d.pad("EAST"); check("sticks: B closes", d.visible(), False); d.close()
     d = Desk(pad=1, config="sticks=0\n"); d.pad_chord(); d.keys()
-    d.axis(0, 32767); d.axis(0, 0); d.pad("SOUTH"); check("sticks=0: left stick moves the highlight", d.keys(), "h")
+    d.axis(0, 32767); d.axis(0, 0); d.axis(0, 32767); d.axis(0, 0); d.pad("SOUTH"); check("sticks=0: left stick moves the highlight", d.keys(), "h")
     d.axis(3, 32767); d.axis(5, 255); d.axis(5, 0); d.axis(3, 0); check("sticks=0: right stick does nothing", d.keys(), "Enter"); d.close()
     d = Desk(layout="de", pad=1); d.pad_chord(); d.keys(); found = []
     for i in (0, 1):
@@ -560,9 +567,12 @@ def test_settings():
     ptr.stdin.close(); ptr.wait(3); d.close()
     d = Desk(pad=1, config="tint_left = orange\ntint_right = teal\nstick_rest = 0\n"); d.pad_chord(); d.keys()
     lts = lambda: (d.axis(2, 255), d.axis(2, 0)); stk = lambda x, y: d.ev((3, 0, int(x * 32767)), (3, 1, int(-y * 32767)))
-    stk(-.4, .4); stk(0, 0); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); check("settings: no resting, LT is Shift at once", d.keys()[:6], "+Shift")
+    stk(-.4, .4); stk(0, 0); d.pad("SOUTH"); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); check("settings: no resting, LT is Shift at once", d.keys()[:6], "+Shift")
     stk(-.4, .4); d.ev((3, 3, 20000), (3, 4, -10000)); d.shot("tint-pad"); stk(0, 0); d.ev((3, 3, 0), (3, 4, 0))
-    for c, v, n in ((17, 1, 2), (16, -1, 1)): # D-pad to the globe key, Shift held
+    for c, v, n in ((17, 1, 3), (16, -1, 1)): # D-pad to the globe key, Shift held
+        for _ in range(n): d.axis(c, v); d.axis(c, 0)
+    d.keys(); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); d.pad("START"); d.axis(16, 1); d.axis(16, 0); d.keys(); d.pad("SOUTH"); moved = d.keys(); d.pad("START"); check("settings: moving from there goes back to the keys", moved, "h")
+    for c, v, n in ((16, -1, 1), (17, 1, 2), (16, -1, 1)): # to the globe key again
         for _ in range(n): d.axis(c, v); d.axis(c, 0)
     d.keys(); d.axis(2, 255); d.pad("SOUTH"); d.axis(2, 0); d.shot("settings-pad")
     d.axis(17, 1); d.axis(17, 0); d.pad("SOUTH"); d.keys(); d.pad("EAST"); check("settings: with a gamepad too", (d.visible(), "tint_right = orange" in conf()), (True, True))
@@ -642,7 +652,7 @@ def test_real_keyboard():
     check("still running", d.proc.poll(), None)
     if d.proc.poll() is None:
         d.chord(); d.shot("real-keyboard-cz"); check("opens", d.visible(), True)
-        d.tap("A"); check("types", d.keys(), "g")
+        d.tap("A", "A"); check("types", d.keys(), "g")
         kb.stdin.close(); kb.wait(3); time.sleep(.2); check("survives unplugging", d.proc.poll(), None)
         check("quits cleanly", d.close(), 0)
     else:

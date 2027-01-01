@@ -892,3 +892,20 @@ DECISIONS
 ALSO FIXED
 - Closing the window while it installs no longer cuts that off.
 - The check "is Deckboard running?" could take the window itself for the keyboard.
+
+
+2027-01-01  v0.13.2  The D-pad's highlight only shows while the D-pad is in use
+--------------------------------------------------------------------------------
+- From the user: after typing with the trackpads, G (or the last D-pad letter) lit up again.
+  That only makes sense if the D-pad was used last.
+
+DECISIONS
+- No highlight when the keyboard opens. (Steam's lights G. A wanted difference.)
+- The first press of the D-pad or A only shows it, where it was last; nothing is typed or
+  moved. From then on they work as before.
+- It stays, without a timer, until another way of typing is used: trackpads, sticks, touch, mouse.
+- A gamepad stick that points at a key already has a key lit. So the D-pad goes on from that
+  one at once, and A types it, as decided in 0.10.
+- This changes 0.10.2: after a stick's rest, A no longer repeats the last letter at once; it
+  first shows it.
+- Moving the keyboard or changing its size keeps the highlight where it is.

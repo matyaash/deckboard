@@ -62,7 +62,7 @@ window, and back at the bottom windows make room again. One opened with STEAM + 
 | R2 (right pad not touched) | Enter |
 | X / Y | Backspace (hold to repeat) / Space |
 | L3 | Caps Lock |
-| D-pad or left stick, A | move the highlight, press the key |
+| D-pad or left stick, A | show the highlight, then move it and press its key |
 | Menu button | move between bottom and top |
 | B | close |
 | hold a key | its Shift and AltGr characters, accents and related signs |
@@ -103,11 +103,13 @@ Several can be connected at once. The keys show the names of the gamepad used la
 | sticks | sticks | one cursor each: it is where the stick points |
 | LT / RT with that stick in use | L2 / R2 | press the key under its cursor |
 | LT / RT otherwise | L2 / R2 | Shift while held / Enter |
-| D-pad, A | D-pad, cross | move the highlight, press the key |
+| D-pad, A | D-pad, cross | show the highlight, then move it and press its key |
 | X / Y | square / triangle | Backspace / Space |
 | press left stick | L3 | Caps Lock |
 | Menu | Options | move between bottom and top |
 | B | circle | close |
+
+The highlight stays until you type in another way.
 
 Each key belongs to one stick, so there is less to aim at; both reach the space bar. The keys at the
 ends of a row take only the last bit of a stick's way, which leaves more room for the others.
