@@ -809,3 +809,9 @@ STILL OPEN
   scrolling into arrow keys in full-screen terminal programs), the Deck's controller (its
   trackpads have a mode that acts as a D-pad), or a thumb on the left stick or D-pad.
 - tools/scroll-log.py tells these apart. Waiting for a recording from the Deck.
+- First recording (v0.11.3): with Steam running, 9 swipes on the left trackpad and no arrow
+  key from the Deck's own controls. Only Steam had the controller open, not Deckboard. So in
+  that case it comes from Steam or the app. With Steam off it holds too little to tell: two of
+  its three swipes were probably typing on Deckboard. The user also saw the direction change in mid-scroll.
+- The recorder now also notes, for every swipe, Steam, Deckboard, turns of the thumb and the
+  left stick, and needs no Ctrl+C.

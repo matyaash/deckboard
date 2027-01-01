@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Finds out where arrow keys come from while you scroll on the Deck's left trackpad.
-Changes nothing. Run it in Konsole, scroll as usual in your apps, and press Ctrl+C here right
-after scrolling acted as arrow keys. It notes only arrow keys sent by the Deck's own controls
+Changes nothing. Run it in Konsole, scroll as usual in your apps, and close the Konsole
+window when done. The file is always up to date. It notes only arrow keys sent by the Deck's own controls
 and which of its parts were touched: no other keys, no text, no names of windows."""
 import glob, os, select, struct, subprocess, time
 
@@ -31,23 +31,27 @@ def holders(pad):  # programs that have the controller open
             if os.readlink(fd) == pad and fd.split("/")[2] != str(os.getpid()): found.add(open(f"/proc/{fd.split('/')[2]}/comm").read().strip())
         except OSError: pass
     return ", ".join(sorted(found)) or "nobody"
+def deckboard():
+    try: return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "deckboard.state")).read().strip()
+    except OSError: return "not running"
 def around(pad):
-    try: state = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "deckboard.state")).read().strip()
-    except OSError: state = "not running"
+    state = deckboard()
     return f"Deckboard: {state}; Steam {'runs' if cmd('pgrep', '-x', 'steam') else 'is off'}; the controller is open in: {holders(pad)}"
 
 names = nodes()
 if None in names: raise SystemExit(f"Cannot find all of the Deck's controls: {names}")
 fds = [os.open(n, os.O_RDONLY | os.O_NONBLOCK) for n in names]
 say("Deckboard:", cmd(os.path.expanduser("~/.local/share/deckboard/current/deckboard"), "--version") or "-", "|", around(names[0]))
-say("Watching. Scroll as usual, and press Ctrl+C here right after scrolling acted as arrow keys.")
+say("Watching. Scroll as usual. When something goes wrong, remember the time. To stop, just close this window.")
 buttons, lx, ly, sx, sy = 0, 0, 0, 0, 0
 held, swipe, arrows, swipes = set(), None, 0, 0
 def end():
     global swipe, swipes
     if swipe and swipe["far"] > 6000:
         swipes += 1
-        say(f"left trackpad: swipe of {time.time() - swipe['t']:.1f} s, {swipe['wheel']} mouse reports, {swipe['arrows']} arrow keys")
+        say(f"left trackpad: swipe of {time.time() - swipe['t']:.1f} s, {swipe['wheel']} mouse reports, {swipe['arrows']} arrow keys, "
+            f"turned {swipe['turns']} times, left stick up to {swipe['stick'] / 327.67:.0f} %{' and touched' if swipe['rest'] else ''}; "
+            f"Steam {'runs' if cmd('pgrep', '-x', 'steam') else 'is off'}, Deckboard {deckboard().split(' ')[0].replace('not', 'not running')}")
     swipe = None
 try:
     while True:
@@ -58,8 +62,12 @@ try:
             if i == 0 and len(r) >= 60 and r[2] == 9:
                 buttons, = struct.unpack_from("<Q", r, 8); lx, ly = struct.unpack_from("<hh", r, 16); sx, sy = struct.unpack_from("<hh", r, 48)
                 if buttons >> 19 & 1:
-                    swipe = swipe or dict(t=time.time(), x=lx, y=ly, far=0, wheel=0, arrows=0)
+                    swipe = swipe or dict(t=time.time(), x=lx, y=ly, far=0, wheel=0, arrows=0, turns=0, stick=0, rest=False, end=ly, way=0)
                     swipe["far"] = max(swipe["far"], abs(lx - swipe["x"]) + abs(ly - swipe["y"]))
+                    swipe["stick"] = max(swipe["stick"], abs(sx), abs(sy)); swipe["rest"] |= bool(buttons >> 46 & 1)
+                    step = ly - swipe["end"]  # end: how far the thumb got before it turned
+                    if step * swipe["way"] >= 0: swipe["end"] = ly; swipe["way"] = swipe["way"] or (step > 0) - (step < 0)
+                    elif abs(step) > 3000: swipe["turns"] += 1; swipe["end"] = ly; swipe["way"] = -swipe["way"]
                 else: end()
             elif i == 1 and swipe and not buttons >> 20 & 1: swipe["wheel"] += 1
             elif i == 2:
