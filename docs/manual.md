@@ -273,7 +273,8 @@ If the controls ever act oddly afterwards, restart Steam or run:
 
 ## Dev diary
 
-[DEV_DIARY.txt](../DEV_DIARY.txt) records the key decisions and discoveries, and why. It also ships with the program.
+[DEV_DIARY.txt](../DEV_DIARY.txt) tells how it works and why, and what was tried and given up. It also ships with the program.
+The full history up to 0.20.0 is in [DEV_DIARY_V1.txt](DEV_DIARY_V1.txt).
 
 ## Build
 

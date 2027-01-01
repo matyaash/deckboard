@@ -1,0 +1,1407 @@
+THUMBDECK KEYBOARD - DEV DIARY
+(called Deckboard until version 0.16.1, and in the entries up to then)
+
+Key decisions and discoveries, and why. Newest entry at the bottom.
+Add an entry whenever a choice is made or something surprising is learned.
+Do not rewrite old entries: if one turns out wrong, add a new one saying so.
+
+
+2026-12-29  v0.1.0  First version
+---------------------------------
+
+GOAL
+- Steam's on-screen keyboard disappears when Steam is closed, but Steam uses
+  resources that are wanted for other things. So: the same keyboard without Steam.
+- Scope: Desktop Mode only, and only while Steam is not running.
+- It should look and work like Steam's, so switching between them is not noticeable.
+- Old versions are always kept, so we can step back.
+
+DECISIONS
+- Own program instead of reusing something. Steam's keyboard is closed source.
+  KDE's keyboards are touch only. SC Controller is the closest open-source
+  project (it has a Deck driver and an on-screen keyboard) but looks different;
+  its driver and the Linux kernel driver were used to understand the controller.
+- Written in C with Wayland and cairo, not Python or a web engine: low memory use
+  was the point. Measured on a test machine: about 7 MB hidden, 15 MB after use,
+  no measurable CPU while hidden.
+- Wayland only (SteamOS 3.8+ uses it by default). X11 is not supported.
+- Look: sizes, colours and key layout were measured from Steam's interface files
+  in the public SteamDatabase/SteamTracking archive. No Valve code or artwork is
+  copied. Steam's font is loaded from the user's own Steam folder if present.
+  Guesses: letter size (18 px) and the icons.
+- Typing goes through a virtual keyboard device (uinput), so it works in every
+  program. Limit: it can only type what the current layout has, so there is no
+  full accent list as in Steam.
+- Key labels come from the system's keyboard layout, not from a table of our own.
+  Czech and others work without extra code.
+- The emoji key opens KDE's emoji picker, because uinput cannot type emoji.
+- Extra, not in Steam: back buttons are Ctrl / Alt / Meta / Esc. A terminal is
+  hardly usable without Ctrl. They use buttons Steam's keyboard leaves alone and
+  can be turned off (grips = 0).
+- Installs into the home folder, no root, one folder per version, and a
+  "current" link picks the one in use. Replaced files are moved aside.
+
+DISCOVERIES
+- L2/R2 have two jobs in Steam's keyboard: they press the key under the cursor
+  while a thumb is on that trackpad, otherwise L2 is Shift and R2 is Enter.
+- Each trackpad covers 55% of the keyboard width, so the two areas overlap.
+- Without Steam the Deck's controller acts as a mouse and keyboard by itself
+  ("lizard mode"). It must be switched off while our keyboard is open and given
+  back only after all buttons are released; otherwise closing with B would also
+  send Escape to the program underneath.
+- While any program holds the controller (hidraw), the kernel removes the normal
+  gamepad. So games started without Steam cannot see it while Deckboard waits
+  for STEAM + X. Known trade-off; steam_x = 0 avoids it.
+- The controller sends 250 reports a second. While hidden we read them in batches
+  20 times a second, which saves CPU and loses no button presses.
+- Left and right are swapped in the controller's vibration command.
+- KEY_H (our name for key height) is also Linux's name for the H key. Renamed.
+- A stray line was drawn between the trackpad cursors: cairo joins a new arc to
+  the end of the last text unless the path is reset. Only the screenshot showed
+  it; there is now a test for it.
+
+NOT YET VERIFIED ON A REAL DECK
+- Everything was tested on a simulated desktop (sway) with simulated controller
+  input. Still open: KDE itself, touch, vibration strength, trackpad feel,
+  STEAM + X, and the look side by side with Steam's keyboard.
+
+
+2026-12-29  Published on GitHub
+-------------------------------
+- Source is at github.com/matyaash/deckboard (public). Work goes to main.
+- The v0.1.0 tag could not be pushed from the development session (error 403).
+  v0.1.0 is commit 1681174.
+- This diary was started, to remember which choices were made and why.
+
+
+2026-12-30  v0.1.1  Crash at start on the real Deck
+---------------------------------------------------
+- First run on a real Deck: 0.1.0 aborted as soon as it started (signal 6 inside
+  libwayland).
+- Cause: the desktop announces the keyboard's repeat rate, and we had no handler
+  for that event. libwayland aborts the program when a handler is missing, even
+  for an event we do not care about.
+- Why the tests missed it: the simulated desktop had no keyboard, so the event
+  was never sent. There is now a test that plugs one in.
+- Lesson: every Wayland listener needs all events of its bound version, even as
+  empty functions. The others were checked and are complete.
+- Now also tried under KWin, KDE's window manager (5.27, older than the Deck's):
+  0.1.0 crashes there in the same way, 0.1.1 opens, types and closes.
+- The installer said all was well although the program had crashed. It now checks
+  that Deckboard is still running after the start.
+
+
+2026-12-30  v0.2.0  A regular KDE virtual keyboard
+--------------------------------------------------
+- 0.1.1 was confirmed to work on the real Deck.
+- Wanted: it should be listed among the virtual keyboards and act like one.
+
+DECISIONS
+- KDE lists every program whose .desktop file has X-KDE-Wayland-VirtualKeyboard.
+  That needs its own file, because the app menu entry has a different command.
+- The installer lists Deckboard but does not select it. That choice belongs to
+  the user, in System Settings.
+- Two ways to appear. Opened by a text field, KDE places it and moves windows out
+  of the way. Opened by STEAM + X, or at the top, we place it ourselves as before,
+  because KDE only shows its own kind for a finger and only at the bottom.
+- There is always exactly one copy. The one KDE starts takes over from the one
+  started at login. When deselected it starts itself again outside KDE, so
+  STEAM + X never stops working.
+- Typing still goes through the virtual keyboard device, not KDE's text protocol:
+  it works in every program, also those without text field support.
+- While Steam runs it stays away in this mode too (scope from day one).
+
+DISCOVERIES
+- KDE (6.4) does not tell a virtual keyboard whether it is really on screen, and
+  sends no signal when it first appears. We need to know, to take the trackpads.
+  The trick: KDE only asks for the next picture of windows it draws, so the first
+  such request tells us to look up the state.
+- Moving with Tab closes one text field before opening the next. Waiting 150 ms
+  avoids flicker.
+- KDE waits for the keyboard program when stopping it, so we must never wait for
+  KDE. All calls to it are asynchronous.
+- KDE does not restart a keyboard that quits normally. After an update the
+  installer switches the virtual keyboard off and on, so KDE shows a short message.
+- New dependency: libsystemd (for D-Bus), which SteamOS always has.
+- Tested with real KWin and System Settings 6.4.5 from Ubuntu 25.10 in a separate
+  folder. Not yet tried on the Deck in this mode: a real finger, and lock screen.
+
+
+2026-12-30  v0.2.1  Sleep, stuck cursor, and moving the keyboard
+----------------------------------------------------------------
+- 0.2.0 was confirmed to work on the real Deck, with three rough edges found in use.
+
+- The Deck went to sleep while moving only inside the keyboard. Cause: while it is
+  open we take over the trackpads, so KDE sees no input until a key is typed. Now
+  every movement or button press tells KDE that somebody is there (at most once
+  every 2 seconds). A thumb that only rests does not count.
+  Rejected: blocking sleep while the keyboard is open. A forgotten open keyboard
+  would then drain the battery.
+- The mouse cursor stayed where it was and lit up a key. The trackpads cannot move
+  it while the keyboard is open. Now it is hidden and lights up nothing until a
+  real mouse moves. Using the controller hides it again.
+  Programs cannot move the cursor themselves on Wayland, only hide it over their
+  own window.
+- Moving the keyboard up and down again covered the text field. Cause: moving
+  always switched to the overlay. Now it remembers how it was opened: "panel"
+  (by a text field, windows make room) or "overlay" (STEAM + X).
+  How: at the top, KDE's panel at the bottom stays open but empty. Closing and
+  reopening it would not work, because KDE then waits for a new finger tap.
+- At the top the keyboard still lies over the window in both modes. KDE only makes
+  room at the bottom.
+- Lesson: headless test pictures never show a cursor, so a test comparing them
+  could not fail. It now checks the requests sent to the desktop.
+
+
+2026-12-30  v0.3.0  Languages, using what the system has
+--------------------------------------------------------
+- 0.2.1 was confirmed on the real Deck (sleep, cursor and moving are right).
+- Wanted: many languages, without building our own language support.
+
+WHAT COMES FROM WHERE
+- Layouts, labels and characters: KDE's active keyboard layout (xkb).
+- Which layout is active, and its name: KDE's layout service on D-Bus. We listen
+  to its signals, so switching elsewhere shows at once.
+- Accents when holding a key: the list of KDE's own keyboard
+  (share/plasma/keyboard/diacritics/base.json) if installed, otherwise the
+  system's compose table, which also covers Greek, Cyrillic and others.
+- Typing a character the layout lacks: KDE's text input, in text fields KDE knows
+  about. Elsewhere the layout's own accent key plus the letter, if it has one.
+
+DECISIONS
+- Not used: Qt's or KDE's on-screen layouts. They need the Qt toolkit (memory)
+  and look like a phone keyboard, not like Steam's.
+- The layout name is on the space bar, only with two or more layouts, so with one
+  layout the keyboard still looks like Steam's.
+- Chinese, Japanese and Korean word input is left to programs such as Fcitx. KDE
+  allows one virtual keyboard at a time, so Fcitx would be picked instead of
+  Deckboard; STEAM + X should still work beside it (not tested).
+
+DISCOVERIES
+- German could not type < and >, French only with AltGr: European keyboards have one more key
+  beside left Shift, Brazilian and Japanese ones beside right Shift. Those keys
+  now appear only when the layout has something on them that is missing elsewhere
+  or needs AltGr. The US layout looks the same as before.
+- Paste sent Ctrl + the key where V is on a US keyboard. On Dvorak that is another
+  letter. It now looks for V in the layout.
+- KDE uses at most four layouts, even if more are listed. Not our limit.
+- Tested on KDE 6.4.5 with Czech, Greek, Ukrainian, German, Arabic, French, Hebrew.
+
+
+2026-12-30  How to distribute it (discussed, not built)
+-------------------------------------------------------
+- For now it stays as it is: a download with setup.sh, installed in the home
+  folder. SteamOS updates replace the system part but leave the home folder alone.
+- Preferred for later: a self-installing AppImage of about 1 MB with a small
+  Install / Update / Remove window. It unpacks the keyboard into the home folder,
+  because KDE starts it at login from a fixed place. A check at login would keep
+  the unpacked copy in step with the AppImage (updated or removed).
+- Updates through Gear Lever, plus our own button: Gear Lever's page says its
+  development is suspended.
+- Not Flatpak: it would need access to all devices, could not see whether Steam
+  runs, and Flathub does not accept AI-written packaging files.
+- Not a pacman package: lost with every SteamOS update.
+- "Never delete" applies to the workspace and GitHub, not to installed software.
+  So a later installer may replace old versions and remove everything.
+- Still open: a licence for the repository.
+
+
+2026-12-30  v0.4.0  Ordinary gamepads, also on a PC
+---------------------------------------------------
+- Wanted: use it with an Xbox controller on another Linux with KDE (CachyOS).
+
+DECISIONS
+- One highlight, moved by the left stick or d-pad, A presses. Not one cursor per
+  stick: with two there is no clear way to say which one a press is meant for, and
+  Steam's keyboard does not do it either. The aim stays: as close to the Deck's
+  own keyboard as possible, with only a few changes for the desktop.
+- Same buttons as on the Deck, by their place: Xbox button + X, or PS button +
+  square. The keys show the names printed on the gamepad used last.
+- While the keyboard is open we take the gamepad for ourselves, so a press does not
+  also reach a game or KDE. While hidden we only listen.
+- No vibration on gamepads: their motors are far too coarse for a key click.
+- No Ctrl/Alt/Meta buttons: an ordinary gamepad has no back buttons.
+- The permission to type is not changed by the installer, it prints the two lines
+  that do it. The installer never needs root.
+
+DISCOVERIES
+- KDE 6.6+ can move the mouse with a gamepad and opens the virtual keyboard with X
+  (off by default). It stops as soon as another program opens the gamepad's event
+  device. So while hidden we listen on the older joystick device (js*), which KDE
+  does not watch, and look gamepads up in /sys without opening them.
+- With that KDE option on, Xbox button + X reaches KDE and us. If KDE opened the
+  keyboard a moment ago, our own press does not close it again.
+- Xbox drivers name X and Y by the printed letter, others by place, and Xbox pads
+  over Bluetooth use other axes for the triggers. Both are handled in src/pad.c.
+- A button let go in the very moment of opening swallowed its next press. The
+  buttons held are now read after taking the gamepad, not before.
+- The build machine cannot create gamepads, so tests/pad_kernel.sh starts a real
+  kernel in a small virtual machine and makes some there.
+
+STILL OPEN
+- Not tried with a real gamepad, on CachyOS, or on Plasma newer than 6.4.
+- Old gamepads that do not report as a standard gamepad are not recognised.
+
+
+2026-12-30  v0.4.1  Respect KDE's choice of keyboard
+----------------------------------------------------
+- Reported from the real Deck: Deckboard still appeared after another virtual
+  keyboard was picked in System Settings.
+- Decision: on KDE, Deckboard only runs while it is the one picked there. This
+  replaces the 0.2.0 decision to keep STEAM + X alive with another keyboard or
+  "None". It no longer starts at login by itself; KDE starts it. The app menu entry
+  still shows it once, until it is closed.
+- So a first install needs one more step: pick it in System Settings. The installer
+  says so and does not change the choice itself.
+- The L2/R2 hints vanish while that trackpad is touched. This was reported as a
+  problem, but Steam's keyboard has the same rule (the trigger then presses the key
+  under the cursor), so it was decided to keep it. A test now guards it: the left
+  pad hides only L2, the right pad only R2.
+
+DISCOVERIES
+- When KDE stopped Deckboard in the instant it was starting, both waited for each
+  other and KDE froze for up to 30 seconds. While starting, Deckboard now ends at
+  once when told to. Found by the tests, older versions have it too.
+- KDE tests that run at the same time shared their screenshots and disturbed each
+  other. Each run now has its own folder.
+
+STILL OPEN
+- Reported from the real Deck: the trackpads sometimes stop responding for about
+  5 seconds. Not reproduced and not looked into yet; planned for the next release.
+
+
+2026-12-30  v0.4.2  The installer cleans up, and can uninstall
+--------------------------------------------------------------
+- "Never delete" covers the workspace and GitHub, not installed software. So the
+  installer no longer piles up versions on the device.
+- Installing keeps the new version and the one that was in use before it, to step
+  back to, and removes the rest. The one in use counts, not the newest: whoever
+  stepped back did so for a reason. Settings stay.
+- It also removes the "kept" folder with menu entries put aside by older installers.
+- "setup.sh uninstall" removes all versions, menu entries and settings, and unpicks
+  Deckboard in System Settings, or KDE would go on looking for it.
+- Only folders that hold a Deckboard version are cleaned up. The first try let any
+  other folder take the place of the previous version, which was then removed.
+  Found by tests/setup.py, which tries it all in a pretend home folder.
+- The trackpads that stopped for about 5 seconds (open in v0.4.1): according to the
+  user this was the freeze fixed in 0.4.1. Closed, unless it comes back.
+
+
+2026-12-30  v0.4.3  The 30 second freeze when changing keyboards
+----------------------------------------------------------------
+- Reported from the real Deck: going back and forth between Plasma Keyboard and
+  Deckboard in System Settings, KDE sooner or later stops for about 30 seconds.
+
+DISCOVERIES
+- It is a bug in KDE. KWin freezes while it waits for the old keyboard to end, up to 30
+  seconds. Plasma Keyboard 6.8 tidies up before it ends, and for that it waits for
+  KWin. Reproduced: 32 seconds from Plasma Keyboard to Deckboard, and to None with
+  Deckboard not involved. Never when leaving Deckboard. Plasma Keyboard 6.7 ends at
+  once and does not do it. Text for a bug report: docs/kde-bug-plasma-keyboard.txt
+- It only shows when the keyboard draws with OpenGL, so the first tests missed it.
+- The settings page freezes too because it asks KWin things and waits for the answer.
+- Not known: which Plasma Keyboard version is on the Deck where it was seen.
+- Deckboard had a risk of its own: if the Deck's controller did not answer, it did not
+  end when told to. Shown with a test, not seen on a real Deck.
+- Plasma 6.7 dropped the "enabled" switch that setup.sh used to restart Deckboard.
+
+DECISIONS
+- Deckboard ends within a second of being told to, whatever it is doing. A copy of it
+  hands the controller back, so that nobody has to wait for that.
+- setup.sh restarts Deckboard by unpicking and picking it again. Works on all versions.
+- KDE's bug is not worked around: Deckboard would have to interfere with another
+  program. The freeze can still happen when leaving Plasma Keyboard.
+- tests/kde.py --switch and --quit look for such freezes in any keyboard.
+
+
+2026-12-30  Correction: the freeze on the real Deck has another cause
+---------------------------------------------------------------------
+- The Deck has Plasma Keyboard 6.7.3. The KDE bug found for v0.4.3 needs 6.8 or newer,
+  so it is real but does not explain the report.
+- New from the user: System Settings freezes every now and then whatever they do, not
+  only when changing keyboards.
+- tools/freeze-log.py records on the Deck what freezes (all of KDE or only System
+  Settings) and which program waits for which. It changes nothing.
+
+STILL OPEN
+- The cause, and whether Deckboard has a part in it. Waiting for a recording.
+
+
+2026-12-30  v0.5.0  Ctrl, Alt, Super, Esc and F keys
+----------------------------------------------------
+- Reported by the user: no way to do Ctrl on the keyboard. The back buttons did it, but
+  nothing said so, and touch and gamepads had nothing.
+
+DECISIONS
+- Second meanings on existing keys, to keep Steam's look: hold the smiley for Ctrl, the
+  globe for Alt, Paste for Super, Tab for Esc. The user's idea.
+- Not on AltGr, the user's other idea: that key is missing on layouts without AltGr.
+- Shift + Paste opens a layer with the F keys and the other missing keys, also the
+  user's idea. It stays open, so Delete or F5 can be pressed repeatedly.
+- They cycle like Shift: next key, locked, off. Locked is really held down.
+- Hints for L4, R4, L5 and R5 on the keys that do the same, asked for by the user. That
+  is why Tab got Esc: the R5 hint needed a key that means Esc. No hints on gamepads.
+
+DISCOVERIES
+- The back buttons are where the Linux kernel's driver has them, but Ctrl could still
+  get lost: letters are typed on release, so letting go of L4 first, or holding the
+  letter until the accents opened, gave a plain letter. With Ctrl, Alt or Super a
+  letter is now typed at once, repeats, and has no accents.
+
+
+2026-12-30  v0.5.1  Trackpads that freeze after closing the keyboard
+--------------------------------------------------------------------
+- Correction: the "Settings freeze" on the real Deck (SteamOS 3.9.10, KDE 6.7.3) is not
+  one of Settings or KDE. Both kept answering in two recordings while the user saw two
+  freezes: the trackpads stop, without vibration, and touch goes on working.
+- So the report from v0.4.1 (trackpads stop for about 5 seconds) was closed too early.
+
+DISCOVERIES
+- On closing, Deckboard gives the trackpads back once all buttons are let go, or after 3
+  seconds, so that B does not arrive as Escape. The Deck also reports a thumb that rests
+  on a stick, and that counted as a button: 3 seconds without trackpads. Now only real
+  buttons count. Shown with a test that fails on 0.5.0.
+
+- kwriteconfig6 --notify, KDE's own tool, saves a setting but in about 1 of 100 cases
+  ends before its message to KWin is out. Then updating Deckboard could leave it off
+  until the next login. Measured: 100 lost in 8000 changes on 6.4 and 6.7, all 100 cured
+  by sending the message again. setup.sh now always sends it itself.
+
+STILL OPEN
+- Whether that was the only cause on the real Deck; the user guessed 5 seconds, not 3.
+  tools/freeze-log.py now watches the right trackpad too, and Deckboard writes who has
+  the trackpads to $XDG_RUNTIME_DIR/deckboard.state for it.
+
+
+2026-12-31  v0.5.2  Trackpads that freeze while System Settings is open
+-----------------------------------------------------------------------
+- A recording from the real Deck: the trackpads stopped 3 times in a minute, for 5, 10
+  and 11 seconds, while Deckboard was hidden and held nothing back. So the cause fixed in
+  0.5.1 was real, but not the main one.
+
+DISCOVERIES
+- System Settings looks for game controllers as soon as it opens, on whatever page: its
+  Game Controller module asks the SDL library. SDL switches the trackpads' mouse off, and
+  again after every 200 looks. Settings looks every 0.1 seconds, so every 20 seconds.
+  SDL leaves it to the Deck to switch the mouse on again. In the recording two freezes
+  began 21 seconds apart, and lasted about 10. Read in the sources of KDE 6.7.3 and SDL.
+- That is KDE and SDL; it should happen without Deckboard too. Not tried.
+
+DECISIONS
+- Deckboard has the controller open anyway while it waits, so it helps: a thumb that moves
+  on the right trackpad for 0.2 seconds without moving the mouse means that it is off, and
+  Deckboard switches it on again. At most once a second.
+- Not when another program than System Settings has the controller open for writing: a
+  game wants the mouse off.
+- Not by telling SDL to ignore the Deck (SDL_JOYSTICK_HIDAPI_STEAMDECK=0): that would
+  change every game on the desktop.
+
+STILL OPEN
+- Not proven on the real Deck. The first of the 3 freezes began before the recorder saw
+  System Settings. The recorder now names the programs that have the controller open.
+- Only the right trackpad is watched, as the left one only scrolls. Both come back.
+
+
+2026-12-31  The first freeze in the recording, explained
+--------------------------------------------------------
+- The user: the first freeze comes when System Settings opens. That closes the open point
+  of v0.5.2: SDL switches the mouse off once at its start, before Settings answers others.
+- The times fit. The trackpads came back at 01:04:02, :22 and :42, 20 seconds apart, as
+  often as SDL switches them off while Settings is open.
+- Why it probably goes unnoticed: with Steam running, Steam moves the pointer itself, so
+  the Deck's own mouse is not needed. Without Steam it is all there is. Not tried.
+
+
+2026-12-31  Already reported to KDE, without the cause
+------------------------------------------------------
+- KDE bugs 527860 (October) and 530563 (December) are this bug, reported for the new Steam
+  Controller. Both open, unconfirmed, and neither names the cause. No fix found in KDE's
+  code or its open changes. docs/kde-comment-trackpads.txt is a comment to add there.
+- Why the Steam Controller stays dead and the Deck recovers: SDL repeats the switching off
+  every 3 seconds there, but only after every 200 looks on the Deck.
+- A workaround from 530563 without Deckboard: hide the Game Controller page. In kdeglobals,
+  [KDE Control Module Restrictions][$i], kcm_gamecontroller=false. Its reporter says it
+  works; not tried on the Deck.
+
+
+2026-12-31  v0.5.2 confirmed on the real Deck
+---------------------------------------------
+- The user: with 0.5.2 the freezes are only tiny. So the explanation holds: System Settings
+  has the trackpads' mouse switched off, and switching it on again cures it.
+- The comment for KDE is shorter now and has this as evidence.
+
+
+2026-12-31  A fix for KDE, confirmed on the real Deck
+-----------------------------------------------------
+- The user started System Settings with SDL_JOYSTICK_HIDAPI_STEAMDECK=0: no freezes at all,
+  and Deckboard's count of rescues stayed at 2. So it is SDL's Steam Deck driver, started by
+  System Settings. The comment for KDE now offers this as a tested fix.
+- To check: deckboard.state said "last taken by -", so at the last rescue Deckboard saw no
+  program with the controller open. Fine if Settings was just closed. If it was open, then
+  Deckboard cannot see who has it, and would not notice a game either.
+
+
+2026-12-31  Feedback after using 0.5.2 (discussed, not built yet)
+-----------------------------------------------------------------
+DECISIONS (by the user)
+- AltGr differs from Steam's keyboard and stays as it is: the user finds ours better. Its
+  characters are shown small in the bottom right corner of each key; one press is for the
+  next key, a second locks it, a third turns it off. Do not "correct" it towards Steam.
+- The keyboard should stay available while Steam runs, opened by KDE. STEAM + X is then
+  Steam's own keyboard. This replaces "only when Steam is off" from the first scope.
+- The grey label at the top of a key means Shift, as in Steam. In 0.5.0 it wrongly also
+  showed what holding the key does. Paste gets "Fn" there, as Shift + Paste is Fn.
+
+IDEA
+- What holding does goes small and grey to the bottom right, next to the back button that
+  does the same: "Ctrl L4". The corner is where AltGr characters are, but these keys have
+  none.
+
+STILL OPEN
+- Size: ours is smaller than Steam's on the real Deck, and the user finds that practical.
+  Maybe two sizes, compact (ours) and standard (Steam's). Our 44 px keys are what Steam's
+  files say, so Steam probably enlarges them; the real size has to be measured.
+
+
+2026-12-31  v0.6.0  Clearer key labels, and available while Steam runs
+----------------------------------------------------------------------
+DECISIONS
+- The main legend of a key does not move for our additions (the user). The smiley and the
+  globe are back in the middle, as in Steam. What holding does ("Ctrl") and its back button
+  ("L4") belong together: both small, bottom right. The top is only for Shift, so Paste has
+  "Fn" there. The hints Steam has itself (L2, R2, L3, X, Y) keep their size.
+- While Steam runs, KDE and the app menu can still open Deckboard. The controls stay with
+  Steam, as two programs would fight over them: touch and mouse pointer only, no button
+  hints. If Steam starts while the keyboard is open, it stays open and lets go of them.
+- STEAM + X is then Steam's keyboard. Deckboard closes on it, so there are not two. For
+  that it listens to the controller while it is open, without sending anything.
+- This is a trial. with_steam = 0 in the settings brings back the old way, without going
+  back a version.
+
+STILL OPEN
+- Not tried on the real Deck: whether typing by touch only feels right with Steam, and
+  whether two keyboards can still meet when Steam's is open and a text field is tapped.
+- The two sizes wait for a picture of Steam's keyboard in Desktop Mode to measure.
+
+
+2026-12-31  v0.7.0  Two thumbs also while Steam runs, and room for Steam's keyboard
+-----------------------------------------------------------------------------------
+- The user tried 0.6.0: the labels are better, typing by mouse only is annoying, and
+  typing on Steam's keyboard opened ours.
+
+DISCOVERIES
+- Why ours opened: KDE repeats "a text field is active" after every letter as long as the
+  last input was touch. A tap on Steam's keyboard counts as touch.
+- Several programs can read the controller at once. So Deckboard can listen to the
+  trackpads without taking them from Steam. What gets in the way is that Steam also moves
+  and clicks the mouse with them.
+- Steam's keyboard is an X11 window of "steamwebhelper", called "Steam Input On-screen
+  Keyboard". The title is translated. Known from github.com/www622846/deck-input-lift,
+  which was tested on a real Deck with KWin 6.7.3, like the user's.
+
+DECISIONS
+- A small KWin script tells Deckboard when Steam's keyboard is on screen, only while Steam
+  runs. Known by its title, or by its shape: a wide Steam window that takes no focus.
+  Until it closes, ours stays away, and it does not come back by itself afterwards.
+- With Steam, both trackpads type, clicked or with L2 / R2. While a thumb is down, an
+  invisible layer over the screen (the "shield") catches Steam's mouse. Without a thumb it
+  lets everything through.
+- All other buttons stay with Steam, otherwise a press would count twice. By default its
+  desktop layout has A Enter, B Escape, Y Space, L1 Ctrl, R1 Alt, X Steam's keyboard.
+- Deckboard only sends vibration to the controller then, nothing else.
+- with_steam: 1 = this, 2 = touch and mouse only, 0 = step aside.
+
+ALSO FIXED
+- A mouse click outside the keyboard could type the key the pointer was last over.
+
+STILL OPEN
+- Nothing of this has met a real Steam. To see on the Deck: whether the pointer stays out
+  of the way, whether the vibration of both programs together feels wrong, and whether
+  Steam's keyboard is recognised in the user's language.
+
+
+2026-12-31  Only up-to-date systems, and no X11
+-----------------------------------------------
+- DECISION (the user): a small and simple program is worth more than support for older
+  systems. The target is an up-to-date Steam Deck, then CachyOS. Both use Wayland.
+- Deckboard never supported X11 sessions and has no code for them. Only Steam's own
+  keyboard window is X11, inside the Wayland desktop. KWin tells us about it, so that
+  needs no X11 code either.
+- From the next version on: test on the Plasma that SteamOS has (6.7 now) and newer, not
+  on 6.4 any more, and drop the few lines that are only there for older versions.
+
+
+2026-12-31  Scope, and a review of Steam on and off
+---------------------------------------------------
+- SCOPE (the user): KDE Plasma, up to date. Xbox and PlayStation controllers matter. What
+  works on other desktops may stay, but gets no time: the user cannot test it.
+- REVIEW, from the code: with Steam off, everything works with every kind of input. With
+  Steam on, the Deck's trackpads, touch and mouse type, but an Xbox or PlayStation
+  controller does nothing in Deckboard: it is left to Steam entirely.
+- STILL OPEN: whether such a controller should also type while Steam runs. Its buttons
+  would have to be kept from Steam, or every press counts twice.
+- Known small gap: started from the app menu while another keyboard is picked, Deckboard
+  does not notice Steam's keyboard window.
+
+
+2026-12-31  v0.8.0  Closer to the same with Steam on and off
+------------------------------------------------------------
+- The user, from the Deck: with Steam running the trackpads need a much harder press to
+  click, and the cursor should be hidden everywhere, not only over the keyboard.
+- Steam's desktop layout after a reset (user's screenshot): L4 Shift, R4 Page Up, L5
+  Windows, R5 Page Down, and one switch "Enable Back Grip Buttons" for all four.
+
+DECISIONS
+- Click force: the controller also reports how hard each pad is pressed. Deckboard notes
+  the force of the pads' own clicks while Steam is off (file "click-force") and applies it
+  while Steam runs. We do not touch Steam's setting. So it needs a few clicks without
+  Steam first; until then only Steam's harder click counts.
+- Cursor: a program can hide it only above its own window. So an invisible surface covers
+  the screen for a moment, catches the cursor, and shrinks to 5 pixels right under it.
+  Taps go through everywhere else. A real mouse brings the cursor back at once.
+- Back buttons: steam_grips = 1 gives Ctrl, Alt, Super and Esc also with Steam, once the
+  user has turned them off in Steam. Off by default, or they would do both.
+
+DISCOVERIES
+- KWin looks under a resting cursor only when a surface appears, not when its input
+  region changes. So the surface is made anew to hide the cursor again after a mouse.
+- Plasma 6.7 learns of new keyboard layouts through org.kde.kconfig.notify, no longer
+  through reloadConfig. Only our test had to change.
+
+ALSO
+- Tested on Plasma 6.7 only, as decided. The installer lost its lines for older versions.
+
+STILL OPEN
+- Whether the pressure values mean the same while Steam runs. Only the Deck can tell.
+- D-pad and sticks with Steam: the user is checking.
+
+
+2026-12-31  The sticks with Steam running
+-----------------------------------------
+- From the user's Deck: the left stick sends arrow keys, the right stick moves the mouse.
+  So with Steam the left stick moves the text cursor, without Steam our highlight.
+- If Deckboard also moved its highlight with it, both would happen at once. As with the
+  back buttons, that needs the stick switched off in Steam's desktop layout first.
+- PROPOSED, not decided: leave the sticks to Steam. Both trackpads type there, and arrow
+  keys are useful for correcting text.
+- D-pad with Steam: not reported yet.
+
+
+2026-12-31  v0.8.1  The pointer stays put while typing next to Steam
+--------------------------------------------------------------------
+- From the user's Deck: with Steam running, the pointer still travelled while typing with
+  the trackpads, reached the top left corner and set off KDE's overview there. The shield
+  caught the clicks, but not the movement. Our tests only looked at clicks.
+- The D-pad sends arrow keys with Steam, the same as the left stick.
+
+DISCOVERIES
+- KDE watches screen corners before any window gets the mouse, so no surface of ours can
+  hide them. Locking the pointer only works for the active window, and taking the focus
+  would break typing.
+- KWin supports "pointer-warp-v1": a program may put the pointer back on its own surface.
+
+DECISION
+- While a thumb is on a trackpad next to Steam, and half a second longer, each move is
+  undone at once. The pointer is still where the user left it afterwards. KDE's own
+  corner settings are not touched.
+- PROPOSED, not decided: the D-pad stays with Steam, like the sticks.
+
+
+2026-12-31  v0.9.0  Back to the key problem: a keyboard for when Steam is off
+-----------------------------------------------------------------------------
+- From the user's Deck: 0.8.1 works, the pointer no longer sets off the top left corner.
+- DECISION (the user): running next to Steam will always be a compromise and takes time
+  from the real goal, a good Steam-Deck-like keyboard without Steam. So it is now an
+  experimental setting, off by default (with_steam = 0). This replaces the decision made
+  for v0.6.0, that Deckboard stays available while Steam runs.
+- What that means: while Steam runs, Deckboard steps aside completely, also for taps on
+  text fields. STEAM + X is Steam's keyboard. Nothing of the work was removed.
+- No more time goes into the Steam side unless the user asks. The questions about D-pad,
+  sticks and other controllers next to Steam are closed with that.
+- DISCOVERY: 0.6.0 to 0.8.1 copied "with_steam = 1" into the settings on a first install.
+  The installer turns that off once, but never a line the user wrote.
+- NEXT: the two sizes (needs a screenshot of Steam's keyboard in Desktop Mode).
+
+
+2027-01-01  v0.9.1  First run on CachyOS with a real Xbox controller
+--------------------------------------------------------------------
+- From the user: up-to-date CachyOS, no Steam installed, Xbox One wireless controller
+  model 1708. Xbox + X and A, B, X, Y work. LT and RT did nothing, LB, RB and the right
+  stick do nothing, and the left stick does not feel like on the Deck.
+- CAUSE of the triggers: over Bluetooth this controller claims to have trigger buttons,
+  but only ever sends the triggers as analog values. We believed the claim. Now analog
+  triggers named "gas" and "brake" always win. Our test controller had left the claim
+  out; tests/pad_kernel.c now announces itself like the real one.
+- LB and RB do nothing in Steam's keyboard either while typing; it uses them only for
+  emoji pages. The right stick does nothing there as well.
+
+STILL OPEN
+- What feels different about the left stick. Our code steps from key to key, the same on
+  the Deck and on a gamepad.
+- PROPOSED, not decided: LB as Ctrl and RB as Alt on gamepads, which have no back
+  buttons. Steam's desktop layout and KDE's own gamepad support use them like that.
+
+
+2027-01-01  v0.10.0  The sticks of a gamepad as the Deck's trackpads
+--------------------------------------------------------------------
+- From the user: the triggers work now. Wish: use both sticks the way the Deck uses its
+  trackpads, the D-pad stays as it is. This replaces the choice made for v0.4.0, one
+  highlight on the left stick. The worry then was how to confirm a letter: LT and RT do
+  that, as L2 and R2 do on the Deck.
+- LB and RB stay unused on purpose. The user thought of moving the text cursor with them,
+  but the D-pad could do that too, and neither comes from the Deck's controls.
+
+DECISIONS
+- Where the stick points is where its cursor is, on its half of the keyboard. We turn the
+  sticks into trackpad touches, so everything else is the same code as on the Deck.
+- The Deck's own left stick keeps moving the highlight, as in Steam.
+- sticks = 0 in the settings brings the old way back.
+
+DISCOVERIES
+- A stick is not a trackpad: let go, it goes back to the middle by itself. If it gets
+  there quickly (80 ms), its cursor goes at once, so RT right after is Enter. If it is eased
+  back or only nudged, the cursor stays for half a second, for the keys in the middle.
+- A thumb on a stick trembles more than on a pad, so the cursor follows with a little
+  slack, or the key would flicker at the edges.
+- Over Bluetooth the right stick of an Xbox controller has the names that are the
+  triggers over a cable.
+
+STILL OPEN
+- All numbers (80 ms, half a second, slack) are guesses until tried with a real stick.
+
+
+2027-01-01  v0.10.1  Sticks: more room for the letters, and the D-pad wins
+--------------------------------------------------------------------------
+- From the user, with the real Xbox controller: typing with both sticks works. But it
+  takes much precision, and a stick that has not quite come to rest blocks the D-pad.
+  Detecting the end of a movement better is not worth the effort (the user).
+- IDEA of the user: the keys at the sides (Tab, Caps, Shift, Backspace, Enter, ...) can rely
+  on the stick being at its very end. Enter alone took a fifth of the right stick's way.
+
+DECISIONS
+- The outermost key of each row gets the last 5 % of the way, the others share the rest.
+  The two halves also overlap less. Letters get 20 to 40 % more room, depending on the
+  row. Only for sticks: the Deck's trackpads work as in Steam.
+- The D-pad ends both sticks' cursors and goes on from the key the last one was on. A
+  stick counts again once it is clearly moved or has been back in the middle. We can be
+  sure about a D-pad press, not about a stick's movement.
+
+
+2027-01-01  v0.10.2  Sticks: a simple resting rule, and no shared letters
+-------------------------------------------------------------------------
+- From the user: 0.10.1 is much better. Two more ideas, both from the user.
+
+DECISIONS
+- Resting: a stick let go stays on the middle key (D and L), like a finger on the home row,
+  and is hidden after 2 seconds without movement. Any button ends it and does its usual
+  job, only the triggers type there. This replaces the rule from v0.10.0 that looked at how
+  fast a stick springs back. Price: within those 2 seconds RT types L, not Enter.
+- The D-pad and A go on from the key used last, not from the resting place.
+- Each key now belongs to one stick only, decided by where the middle of the key is, so it
+  works for every layout. On a US layout T, Y, G and B are left, U, H and N are right. Only
+  the space bar is for both. That the trackpads share more letters is fine: a stick is
+  much less precise (the user).
+- The innermost key gets little of the way too: there the stick is at its end as well.
+
+IDEA, not built
+- The same up and down: the number row and the bottom row could need only the end of the
+  way, which would give the three letter rows more room.
+
+
+2027-01-01  v0.11.0  Settings page, two sizes, colors for the hands, one installed version
+------------------------------------------------------------------------------------------
+- From the user: sticks on CachyOS without Steam are "perfectly usable". The 2 seconds of
+  resting may be too long for some, as LT is not Shift meanwhile. All ideas below are the
+  user's, and so are two screenshots of both keyboards on the Deck.
+
+DISCOVERIES
+- On the Deck Steam's keyboard is exactly 1.5 times ours: 359 pixels high instead of 239,
+  with gaps and letters to match. Its files give the same sizes we used, Steam enlarges them.
+- 1.5 x 239 is not a whole number: the last row of pixels was half transparent at first.
+
+DECISIONS
+- Shift + globe opens the settings page. It is made of keys like the keyboard itself, so
+  touch, mouse, trackpads, sticks and D-pad all work without extra code. Buttons that type
+  do nothing there; B goes back.
+- A choice counts at once. Only its own line in the settings file is changed, comments and
+  everything else stay.
+- Resting time of the sticks: off, 0.5, 1 or 2 seconds (default 2, as before).
+- Color for the left and the right hand: a faint tint on the keys in reach, and the cursor.
+  Sticks: a clear border, as each key belongs to one. Trackpads: the colors fade into each
+  other, as both reach the middle. Default none, the cursors stay blue.
+- Size: compact (ours, default) or standard (Steam's). Standard draws the same keyboard
+  1.5 times larger. Only our own small hints keep their size, or they would run into
+  Steam's labels.
+- Use with Steam is on the page too, still experimental and off.
+- The installer keeps only the version it installs (the user needs no backup on the device
+  any more). "list" and "use" are gone, "restart" is new. Going back: setup.sh of an older
+  download. All versions stay in the workspace, the source of each on GitHub.
+
+STILL OPEN
+- Not tried on a real Deck: the look of both sizes and whether the tint is too weak or strong.
+
+
+2027-01-01  v0.11.1  An icon of its own, pictures in the README
+---------------------------------------------------------------
+- From the user: the icon should differ from the others in KDE's list of virtual keyboards.
+  All of them, ours included, used the same one from the system's icon theme.
+- Ours is still a keyboard, with the two cursors on it, one for each thumb. The menu entries
+  name the file directly: KDE accepts that, and uninstalling has nothing more to clean up.
+- The pictures in the README come from the tests, not from anybody's desktop.
+
+
+2027-01-01  v0.11.2  The new icon really shows up
+-------------------------------------------------
+- From the user: after updating to 0.11.1 the new icon was neither in KDE's list of virtual
+  keyboards nor in the app list, not even after a restart.
+- CAUSE: KDE keeps a database of all menu entries and rebuilds it when the folder they are in
+  changes. The installer wrote the new text into the existing files, which leaves the folder
+  as it was. My test of the icon had rebuilt the database by hand, and so hid this.
+- Now the entries are replaced by new files, and the installer asks KDE to rebuild.
+- Shift and Enter on the triggers while Steam runs: the user decided to leave that as it is.
+  Steam uses them as mouse buttons, and Deckboard cannot keep them from it.
+
+
+2027-01-01  Licence, and the 30 second freeze closed
+----------------------------------------------------
+- The licence is BSD 2-Clause (the user's choice): anyone may use, change and sell it, and
+  has to keep the copyright line and the licence text. Considered: 0BSD, which asks for nothing.
+  The Wayland protocol files are from other projects and keep their own licences.
+- From the user: the 30 second freeze was the same problem as KDE bug 527860 (trackpads
+  switched off while System Settings is open). Nothing more to do. The freeze found in v0.4.3
+  with Plasma Keyboard 6.8 is another KDE bug; its text stays in docs/, not reported.
+- The icon from v0.11.2 shows up on the user's Deck.
+
+
+2027-01-01  v0.11.3  Hands off the trackpads while hidden
+---------------------------------------------------------
+- From the user: Deckboard seems to interfere with scrolling on the left trackpad while
+  hidden, and it should not touch the controls then.
+- While hidden it sends only one thing: the command that switches the trackpads on again
+  (v0.5.2). It went out whenever the right thumb moved and the mouse did not, no matter
+  whether any program had switched them off. It resets both pads, so also a scroll under
+  way. An earlier report from the Deck, "last taken by -", fits: sent with nobody to blame.
+- DECISION: it is sent only while System Settings runs or ran in the last 15 seconds.
+  Otherwise nothing is sent while hidden. If another program does the same as Settings, the
+  Deck recovers by itself after about 10 seconds, as without Deckboard.
+- While Settings is open a dead left trackpad is noticed too, not only the right one.
+
+STILL OPEN
+- Whether this was what the user felt. Only the Deck can tell.
+
+
+2027-01-01  To remove one day: the rescue of dead trackpads
+-----------------------------------------------------------
+- The user: the scrolling trouble is a side effect of our workaround for the System Settings
+  freeze (v0.5.2), so the workaround can go once KDE fixes the cause.
+- WHEN: KDE bug 527860 is fixed AND the Deck runs a Plasma version with the fix. To check,
+  use the right trackpad for a minute with System Settings open and Deckboard off
+  (setup.sh disable): no freezes means it can go.
+- WHAT: in src/main.c watch_mouse(), settings_seen, revived, left_off and taken_by; in
+  src/deck.c deck_open_mouse() and deck_in_use(); test_dead_trackpads in tests/run.py; the
+  lines about it in README.md. Then Deckboard sends nothing at all while hidden.
+
+
+2027-01-01  Open: scrolling sometimes acts as arrow keys
+--------------------------------------------------------
+- From the user's Deck, with Deckboard hidden: scrolling on the left trackpad is sometimes
+  taken as arrow keys. Not known whether Deckboard has a part in it.
+- Deckboard types arrow keys only while it is open. Possible causes: the app (Konsole turns
+  scrolling into arrow keys in full-screen terminal programs), the Deck's controller (its
+  trackpads have a mode that acts as a D-pad), or a thumb on the left stick or D-pad.
+- tools/scroll-log.py tells these apart. Waiting for a recording from the Deck.
+- First recording (v0.11.3): with Steam running, 9 swipes on the left trackpad and no arrow
+  key from the Deck's own controls. Only Steam had the controller open, not Deckboard. So in
+  that case it comes from Steam or the app. With Steam off it holds too little to tell: two of
+  its three swipes were probably typing on Deckboard. The user also saw the direction change in mid-scroll.
+- The recorder now also notes, for every swipe, Steam, Deckboard, turns of the thumb and the
+  left stick, and needs no Ctrl+C.
+- From the user: it only happens while Steam runs. Second recording, with Deckboard switched
+  off (setup.sh disable): still there. So it is NOT Deckboard. 18 swipes, no arrow keys from
+  the Deck's own controls, left stick not touched (that guess was wrong), and only Steam had
+  the controller open.
+- New clue: scrolling over a text box pasted the copied text, 9 times. Likely cause, not
+  confirmed: Steam's desktop layout has a middle click on pressing the left trackpad, and on
+  Linux a middle click pastes. Nothing to change in Deckboard.
+
+
+2027-01-01  v0.12.0  An AppImage that installs, updates and removes the keyboard
+--------------------------------------------------------------------------------
+- From the user: let's try the AppImage planned on 2026-12-30. The keyboard itself is
+  the same as in 0.11.3.
+
+DECISIONS
+- One file of 1 MB. Opening it shows a small window; the keyboard is unpacked into the home
+  folder by the same setup.sh as before, since KDE starts it from a fixed place.
+- The window is KDE's own kdialog and a shell script: no window code or toolkit to carry. It
+  uses the system's libraries, as the keyboard always did.
+- It looks for updates only when asked. A download is checked against its checksum and put
+  in place of the old file only when complete.
+- It carries the address Gear Lever needs to update it.
+- A check at login compares the AppImage with what it was: replaced by a newer one, the
+  keyboard is updated. An older one never goes in unasked. Moved (Gear Lever does that), it
+  is looked for. Deleted, the user is ASKED whether the keyboard should go. The plan was to
+  remove it at once, but losing the only keyboard by accident would be bad on a Deck.
+- GitHub builds and publishes each version when VERSION changes on main
+  (.github/workflows/release.yml). An existing release is never changed. So from now on
+  every version has a download page, as far back as 0.12.0.
+
+STILL OPEN
+- Not tried on a real Deck: opening it from the file manager, and Gear Lever.
+
+
+2027-01-01  v0.13.0  Introduction, install, settings with a live preview
+-------------------------------------------------------------------------
+- From the user: the AppImage opened on the Deck by double-click, without making it
+  executable first. Next: use its window for a short introduction and an overview of the
+  modes, then install, then the settings with a preview, with "keep defaults" as an option.
+
+DECISIONS
+- Our own small window now (src/window.c, "deckboard window"), instead of KDE's kdialog:
+  that cannot show a preview. Still no toolkit: it uses the drawing code we have, and the
+  program grew by about 16 KB.
+- The preview IS the keyboard: the same layout() and draw(), only smaller. So it can't drift
+  away from the real thing. Colors and size show in it; picking a vibration is felt at once.
+- Nothing is saved until Save. "Keep defaults" ("Keep my settings" if there are any) leaves
+  the file alone. Save changes only the lines that differ and restarts the keyboard.
+- When Deckboard is installed the same window offers updates, settings, the introduction and
+  removal. Update and remove are still done by appimage.sh with plain questions, and so is
+  everything if the window can't be shown.
+- An update keeps the settings and does not show the introduction again.
+
+DISCOVERY
+- A test where the first tap did nothing: KWin adds a simulated touchscreen only with its
+  first touch, so the window could not hear that one. Not a fault of the window.
+
+STILL OPEN
+- Not tried on a real Deck: the window by touch and trackpad, and feeling the vibration.
+
+
+2027-01-01  v0.13.1  One window for everything, updates too
+-----------------------------------------------------------
+- From the user: the new window only showed when the installed version was the same as the
+  file's. Updating still asked with KDE's plain dialogs, so whoever updates never saw it.
+
+DECISIONS
+- All of it is in our window now: update, go back to an older version, look for updates,
+  remove. After an update it highlights "Introduction", with the settings next to it. It
+  does not force the introduction on someone who updates often.
+- So the plain questions are gone, and the script got shorter. Left are the question at login
+  when the AppImage is gone, and a hint to use Konsole if the window can't open.
+- An update started from 0.12.0 or 0.13.0 ends in the new window too.
+
+ALSO FIXED
+- Closing the window while it installs no longer cuts that off.
+- The check "is Deckboard running?" could take the window itself for the keyboard.
+
+
+2027-01-01  v0.13.2  The D-pad's highlight only shows while the D-pad is in use
+--------------------------------------------------------------------------------
+- From the user: after typing with the trackpads, G (or the last D-pad letter) lit up again.
+  That only makes sense if the D-pad was used last.
+
+DECISIONS
+- No highlight when the keyboard opens. (Steam's lights G. A wanted difference.)
+- The first press of the D-pad or A only shows it, where it was last; nothing is typed or
+  moved. From then on they work as before.
+- It stays, without a timer, until another way of typing is used: trackpads, sticks, touch, mouse.
+- A gamepad stick that points at a key already has a key lit. So the D-pad goes on from that
+  one at once, and A types it, as decided in 0.10.
+- This changes 0.10.2: after a stick's rest, A no longer repeats the last letter at once; it
+  first shows it.
+- Moving the keyboard or changing its size keeps the highlight where it is.
+
+
+2027-01-01  The keyboard opens with KDE's Overview (kept)
+----------------------------------------------------------
+- From the user: with the keyboard hidden, the top left corner brings it up. Keep it if that
+  is KDE's behaviour, change it if it is our design.
+- It is KDE's. The corner opens the Overview, which puts the cursor into its search field.
+  Deckboard only draws itself when KWin reports the virtual keyboard as visible.
+- Why even for a trackpad: for apps KWin opens the keyboard only after a finger or pen. The
+  Overview is part of KWin, and a request from inside KWin (InputMethod::show() in
+  inputmethod.cpp, 6.7.3) skips that rule.
+- From reading the source. Not reproduced: the Overview needs a graphics card, which the
+  test machine lacks. Plasma Keyboard should behave the same; only a Deck can show it.
+
+
+2027-01-01  Correction: why the keyboard opens around KDE's Overview
+--------------------------------------------------------------------
+- The entry above is wrong in part. A video from the user's Deck shows two openings: one
+  behind the Overview (its search field), and one in the browser when the Overview closes
+  and the browser's text field gets the focus back. No finger involved.
+- Cause, very likely: KDE's setting "Show Virtual Keyboard" on the Virtual Keyboard page is
+  at "With Touch, Tablet, and Mouse". KDE then opens the keyboard whenever a text field gets
+  the focus, by whatever means. To be confirmed on the Deck.
+- Tried on Plasma 6.7: open by touch, close with B, move only the mouse, let another window
+  take the focus and give it back. "With Touch and Tablet": stays closed. "With Touch,
+  Tablet, and Mouse": opens again.
+- So no change in Deckboard. KDE does not tell a keyboard why a field got the focus (click or
+  return), so it could only guess, and would then ignore a setting the user chose.
+
+
+2027-01-01  v0.13.3  The keyboard stays closed around KDE's Overview
+--------------------------------------------------------------------
+- From the user, with a second video: with the cursor in a text field, the top left corner
+  brought a closed keyboard back. In the Overview it was drawn inside the small picture of
+  the desktop, while it held the trackpads. That makes no sense there.
+- Confirmed by the video: a trackpad click opens the keyboard, so KDE's setting includes the
+  mouse. That is useful to the user, so turning it off is not the answer.
+- Not the Overview's search field, as first thought: without an active text field in the
+  app, no keyboard came up.
+
+DECISIONS
+- Before opening for a text field, Deckboard asks KWin (D-Bus, activeEffects) whether the
+  Overview or Present Windows is open. If so, and for half a second afterwards, it stays
+  closed. If it was open for a text field, it closes.
+- KWin has no signal for this. So it asks when the focus moves, and every 0.2 s while the
+  Overview is open. Nothing runs the rest of the time.
+- Switching windows in other ways still follows KDE's setting. STEAM + X is not affected.
+
+STILL OPEN
+- The real Overview can't run on the test machine. The test moves the focus for real, and a
+  stand-in says that the Overview is open (tests/kde.py --overview).
+
+
+2027-01-01  Idea: color themes (discussed, not built)
+-----------------------------------------------------
+- From the user, after seeing the theme cards in CachyOS's package installer: pick a theme
+  from cards in the AppImage window, and make one custom theme there with a color picker.
+- Plan: first the themes and cards, then the custom editor. Steam's look stays the default.
+  On the keyboard itself only a "Theme" row. Dark themes only at first.
+- A theme is six colors. All were drawn once with the real keyboard code, to choose from:
+
+  name                  panel  letter special text   accent hints
+  Steam                 23262e 0e141b 000000 ffffff 1a9fff b8bcbf
+  System                31363b 232629 1b1e20 fcfcfc 3daee9 a1a9b1
+  Abyss                 10202e 0a1420 050b13 e6f4f7 1fd1c1 8fb0bd
+  Mint                  2a2c2b 191b1a 0e0f0f f2f5f3 2ee6a0 a9b0ac
+  Ember                 2e2422 1c1513 100b0a fbeee6 ff8a4c bfa79b
+  Nord                  3b4252 2e3440 242933 eceff4 88c0d0 d8dee9
+  Dracula               44475a 282a36 1d1e27 f8f8f2 bd93f9 b9bdd3
+  Tokyo Night           292e42 1a1b26 12131b c0caf5 7aa2f7 959cbd
+  Catppuccin Mocha      313244 1e1e2e 11111b cdd6f4 cba6f7 a6adc8
+  Catppuccin Macchiato  363a4f 24273a 181926 cad3f5 c6a0f6 a5adcb
+  Catppuccin Frappé     414559 303446 232634 c6d0f5 ca9ee6 a5adce
+  Solarized             0b4350 002b36 001f27 eee8d5 268bd2 93a1a1
+  Gruvbox               3c3836 282828 1d2021 ebdbb2 fabd2f a89984
+  Rosé Pine             26233a 191724 100e18 e0def4 ebbcba 908caa
+  Everforest            3d484d 2d353b 232a2e d3c6aa a7c080 9da9a0
+
+- "System" would follow KDE's colors; the values here are Breeze Dark. Abyss, Mint and Ember
+  are our own. The others adapt community palettes; some darker shades are ours.
+- Licenses: all MIT, except Nord (Apache 2.0). Name the authors and add the license texts.
+- On a light accent white text is hard to read, so text there has to turn dark.
+- The small grey hints get weaker: contrast 4.5 in Steam's look, 2.7 in Everforest and 2.9
+  in Catppuccin Frappe. They need to be a bit stronger in the lighter themes.
+
+
+2027-01-01  Color themes: the ten that were chosen (not built yet)
+------------------------------------------------------------------
+- Steam (default), System, Black, Abyss, Ember, Dracula, Catppuccin Mocha, Solarized,
+  Gruvbox, Everforest. The values are in the entry above.
+- From the user: a black theme instead of Nord, because black pixels of an OLED screen are
+  off: no light and no power.
+
+  name                  panel  letter special text   accent hints
+  Black                 1c1f23 000000 000000 d8dadc 1a9fff 9a9ea2
+
+- The text is a little dimmer than white, so that it doesn't glare in the dark.
+- Measured on a picture of the open keyboard: 85 % of it is fully off (Steam's look: 21 %)
+  and it gives a bit over half the light. Without the lines between the keys: 97 % off,
+  but the edges of the keys can't be seen. The lines are the "panel" color, 000000 = none.
+- Without Nord, all the palettes that are used have the MIT license.
+
+
+2027-01-01  v0.14.0  Color themes
+---------------------------------
+- Ten themes, chosen by the user from pictures: cards in the AppImage window with the
+  large preview, and a "Theme" row on the keyboard's settings page. Steam's look is the
+  default and did not change by a pixel (compared with 0.13.3).
+- Black has faint lines between the keys; the user preferred it to the one without.
+
+DECISIONS
+- A theme is only six colors (src/themes.h). The rest is worked out: dark text on light
+  accents, the color of the key pointed at, and how strong the small hints are. They get
+  stronger where a theme makes them hard to read. Tests check the contrast of every theme.
+- The installer window takes the colors of the theme too.
+- "System" reads KDE's settings files: kdeglobals, what the global theme sets
+  (kdedefaults), and the color scheme that they name. It looks again each time the
+  keyboard opens, so nothing has to run or listen. Light schemes work: there the key
+  pointed at is dark, not white.
+- The first time, the window shows the themes and then the other settings. Later both are
+  tabs of one page.
+- To make room for the Theme row, "Sticks rest in the middle" moved to the right.
+- THEME-LICENSES.txt names the authors of the palettes. All are MIT.
+
+STILL OPEN
+- The custom theme with a color picker, in the installer window only. That is the next step.
+- Whether "System" finds the colors on a real Deck, where Valve's own global theme is used.
+
+
+2027-01-01  Idea: a theme for each hand, instead of hand colors (discussed, not built)
+--------------------------------------------------------------------------------------
+- From the user: drop the hand colors. Pick one theme for the whole keyboard, or one for
+  the left and one for the right. Two custom themes, so that both sides can be one's own.
+- Drawn as a mock-up from the real pictures: it looks good, and shows the reach of each
+  hand more clearly than the faint tint. With sticks a clear border between the hands, with
+  trackpads the themes fade into each other, as the tints do now.
+- To settle: the window and the keys in both hands' reach take the left theme. Settings
+  files that still have hand colors.
+- Found on the way: in Dracula the text on a lit key is white on light purple, which is
+  hard to read (contrast 2.4). It should be dark there.
+
+
+2027-01-01  v0.15.0  A theme for each hand
+------------------------------------------
+- From the user: themes take the place of the hand colors. One theme for both hands, or
+  one for each. On the keyboard's settings page and in the installer window.
+- With gamepad sticks a clear border, with trackpads the themes fade into each other.
+
+DECISIONS
+- From the user: the installer window itself has no theme. So it always looks the same and
+  can be read; only its preview and the cards show themes. (In 0.14.0 it followed.)
+- With two themes the keyboard is drawn a second time for the right side, and laid over the
+  left one. Only the overlap is drawn twice. With one theme the result is the same as in
+  0.14.0, pixel for pixel.
+- Settings are theme_left and theme_right. "theme = NAME" from 0.14 still sets both. The
+  old tint_left and tint_right are ignored: a tint is not a theme.
+- Text on a lit key is dark in Dracula and System now: white on their accents was too weak.
+
+STILL OPEN
+- Two custom themes with a color picker, in the installer window. The next step.
+
+
+2027-01-01  v0.16.0  Two custom themes
+--------------------------------------
+- Custom 1 and Custom 2, made in the AppImage window only, as the user wanted. So each hand
+  can have its own. The cards are in the user's order: from Abyss on, neighbors go well
+  together; Steam and Abyss go with Black; System and the custom ones are wildcards.
+- The explanation of a setting now stands right above its buttons (from the user, for the
+  size). Before, one line at the bottom explained the last one that was clicked.
+
+DECISIONS
+- "Two colors" is the normal way: keys and highlight. The other four are worked out. "All
+  colors" is for who wants more.
+- A new custom theme begins as a copy of the one the hand has. "Start from" takes another.
+- Colors that are hard to read get a warning but are allowed: it is the user's keyboard.
+- Copy and paste go through KDE's own clipboard service (Klipper, D-Bus). That is a few
+  lines; doing it in Wayland itself would be many more.
+- A theme is one line in the settings file: custom_1 = six colors. The same text is what
+  "Copy theme" copies, so it can be sent to someone.
+- On the keyboard, custom themes that nobody made are skipped.
+
+
+2027-01-01  v0.16.1  The theme page in three rows
+-------------------------------------------------
+- From the user: each row means something. On top, which hand and the two custom themes;
+  then Steam, System and Deckboard's own; at the bottom the palettes of others.
+- "Left hand, Both hands, Right hand", with both in the middle, as on the keyboard itself.
+  With "Both hands" first, it was hard to see that the other two are its halves.
+
+
+2027-01-01  Getting it to more people (being discussed)
+-------------------------------------------------------
+- The user also wants it for a home theater PC with CachyOS, and for others to find it.
+- The name is a problem: "Deckboard" is an older, known app (control a PC from a phone),
+  on GitHub and in the AUR. Other names are being looked at. Nothing is renamed yet.
+- DECISION (user): say openly that it was made with AI. It is in the README now.
+- Flathub: not a good fit. Its sandbox is in the way of a keyboard, and it may refuse
+  AI-written code. AppImage catalog: tests on X11 and the oldest Ubuntu LTS, so no.
+- AUR: the best place for CachyOS. Needs an account of the user.
+
+
+2027-01-01  v0.17.0  Deckboard is now Thumbdeck Keyboard
+--------------------------------------------------------
+- Why: "Deckboard" is an older, better known app (control a PC from a phone), so nobody
+  would have found this one. The user wanted to keep the link to the Steam Deck ("Sofa" and
+  "Lounge" lean too much to home theater) and added "Keyboard", like "Plasma Keyboard".
+- Full name where people see it. Short name "thumbdeck" for the command and the folders.
+  Repository: thumbdeck-keyboard.
+- Updating takes over settings, themes, the learned click force and the choice in KDE's
+  list, and removes Deckboard. The only difference in the keyboard itself is the name.
+- Old versions look for an update under the old file name. So a release also holds the same
+  file as Deckboard-x86_64.AppImage. TO REMOVE ONE DAY: that step in release.yml, once the
+  user's devices are updated.
+- GitHub forwards the old address, but only as long as the user makes no new repository
+  called "deckboard".
+- GOING BACK to a Deckboard: first Remove in the window, then open the old AppImage. It
+  does not know the new name, so otherwise both would be installed.
+
+
+2027-01-01  The GitHub page for people who do not know it yet
+-------------------------------------------------------------
+- It was a manual that began with the Steam Deck. Now the front page is short: an
+  animation, what it is for (Steam Deck AND home theater PC), what you get, install, first
+  steps, limits. Everything else moved, word for word, to docs/manual.md.
+- The animation is recorded from the real keyboard on the test desktop, with a simulated
+  gamepad: tools/record-demo.py. The line above it is what the keyboard really typed.
+- docs/images/social-preview.png is the picture for links (GitHub: Settings > General >
+  Social preview). Only the user can set it, like the description and the topics.
+- Limits are said openly (KDE only, steps aside for Steam, made with AI), so that nobody
+  finds out after installing.
+
+
+2027-01-01  v0.17.1  A package for Arch and CachyOS
+---------------------------------------------------
+- Nothing changes in the keyboard for users of the AppImage.
+- New: "make install" and "thumbdeck settings", the window without updating and removing,
+  which the package manager does. Without it, packaged users would have no introduction and
+  no editor for custom themes.
+- Saving there tells the running keyboard to read its settings again (SIGHUP). Restarting
+  it, as setup.sh does, means picking it again in KDE; a package has no script for that.
+- The package has the permission rule for /dev/uinput, so no commands to paste on a PC.
+- It builds from source, not "-bin" as first planned: that takes seconds, needs no extra
+  tools, and people can see what they get.
+- The AUR takes no new accounts at the moment (closed because of automated sign-ups). The
+  package is ready in packaging/aur; until then people can build it from there.
+- FOR EACH RELEASE: set pkgver and the checksum in packaging/aur/PKGBUILD and renew
+  .SRCINFO, after the release is out (the checksum is of the published source).
+
+
+2027-01-01  v0.18.0  One place for the settings
+-----------------------------------------------
+- Shift + globe now closes the keyboard and opens the window with themes and settings. The
+  settings page on the keyboard is gone. User: it was hard to navigate, and everything was
+  there twice.
+- It opens straight at the themes, and Save or Keep closes it. It runs from the installed
+  copy, so it works without the AppImage file, and the same way from a package.
+- New: the window can be used with a gamepad (D-pad or left stick, A, B). Without that,
+  someone on a couch would open the settings and be stuck. Same rule as on the keyboard:
+  the first press only shows the highlight, pointing hides it.
+- B with unsaved choices goes to Save instead of closing. The old page saved at once, so
+  people may expect B to keep them.
+- The color square and bar: A to take hold, the D-pad changes the color, A or B lets go.
+- The Deck's own buttons, and all gamepads while Steam runs, arrive as arrow keys, Enter and
+  Esc, so the window understands these too. Ordinary gamepads are read directly, only while
+  the window is in front, and shared, so that Xbox + X still works.
+- Saving tells the running keyboard to read its settings again (SIGHUP) in all cases now,
+  not only for packages. A restart is no longer needed for that.
+
+
+2027-01-01  v0.18.1  Bumpers switch between the tabs
+----------------------------------------------------
+- User: settings window with the Xbox controller works fine; bumpers usually switch tabs.
+- LB / L1 goes to Theme, RB / R1 to Settings, with the button names shown beside the tabs.
+  They only do this in the window. On the keyboard itself the bumpers stay unused.
+- On the Deck, L1 and R1 do not arrive as keys as the D-pad does. So the window reads the
+  Deck's controls itself, only while it is in front and Steam is not running. It only
+  listens and changes nothing there.
+- STILL OPEN: not tried on a real Deck. While Steam runs, bumpers do not reach the window.
+
+
+2027-01-01  v0.18.2  The app menu while Steam runs
+--------------------------------------------------
+- User: 0.18.1 tested on the Deck without Steam, "works beautifully".
+- User: opening Thumbdeck from the app menu while Steam runs did nothing, which feels like a
+  bug. Now the settings open instead, say why, and mark "Use with Steam".
+- Only then: with "Use with Steam" on, or without Steam, the keyboard opens as always.
+- Allowing it there and saving opens the keyboard, as that is what was asked for. Closing
+  the window or "Keep my settings" changes nothing.
+- Found while testing: a choice that was not saved still counted for that last step, and the
+  window came back. Fixed before the release.
+
+
+2027-01-01  v0.18.3  What to expect next to Steam
+-------------------------------------------------
+- User likes the "Steam is running" message and wanted the same for the two experimental
+  choices. Each now says what works and what does not, as soon as it is picked and for as
+  long as it is on: touch and mouse only, or the Deck's trackpads with L2 and R2 too.
+- Both say that X or STEAM + X opens Steam's keyboard and that closing Steam gives
+  everything.
+- Opened because of Steam, the button says "Save and open" once it is allowed.
+- With the standard size the message covers the upper rows of the preview. Left like that.
+
+
+2027-01-01  v0.18.4  Shift instead of Caps in the theme previews
+----------------------------------------------------------------
+- User: the previews are better with Shift pressed, as its color then shows on both sides.
+  Always Shift, also for one theme, so there is one rule. The small cards match.
+- In the editor a click on Shift in the preview now chooses the highlight; it was Caps.
+
+
+2027-01-01  IDEA, not built: switch Steam's layout while the keyboard is open
+-----------------------------------------------------------------------------
+- User's idea: Steam's default desktop layout is said to have two action sets, "Desktop" and
+  "Gamepad". Use the second one while the keyboard is open, so Steam stops clicking and
+  moving the mouse.
+- Steam's own keyboard does something like it (SetKeyboardActionset in Steam's interface
+  code), but that call is internal. An action set is switched by a button in the layout; no
+  way found for another program to do it.
+- But there is steam://forceinputappid/ID: it makes Steam use the layout of another app,
+  and ID 0 ends that. Reported to work on Linux in ValveSoftware/steam-for-linux#13851.
+  769 is Steam's own interface (Alia5/SISR#112).
+- Risks: if we crash, the forced layout stays (Alia5/SISR#56); ID 0 may not take effect at
+  once (#112, Windows); unknown how long the switch takes; never while a game runs.
+- Would give: triggers, buttons, sticks and perhaps Xbox and PS controllers with Steam on.
+- NEXT: the user tries it by hand on the Deck. Build only if that works well, as use next to
+  Steam is not the main goal.
+
+
+2027-01-01  Tried by the user: Steam's layout 769 on a Deck
+-----------------------------------------------------------
+- After steam://forceinputappid/769 on the desktop: L2 and R2 do not click and X does not
+  open Steam's keyboard. The right trackpad still moves the mouse. STEAM + X: inconclusive.
+  The switch seemed instant, but that is not certain.
+- A separate review thread found that 0 alone may not bring the desktop layout back: 413080
+  first, then 0. It also wrote a trial version ("All controls", with_steam = 3). Not in the
+  program; a decision for later, after the fixes below.
+
+
+2027-01-01  v0.18.5  Six bugs from a code review
+------------------------------------------------
+- The user had v0.18.4 reviewed in a separate thread. Each fix was read and tested again
+  here before it went in.
+- Login check: when the AppImage had been moved or deleted, it started the first AppImage
+  with Thumbdeck or Deckboard in its name. An old Deckboard would install itself next to
+  Thumbdeck, and another program could be started. Now the file must contain our update
+  address. Checked with the real files of 0.18.4 (ours) and 0.16.1 (not ours).
+- Lock screen: an open keyboard stayed open there without being seen, kept the controls and
+  typed into the password. KDE draws its own keyboard panel there but no overlay. Now it
+  closes when the screen locks. Tapping the password field opens it, to be seen. STEAM + X
+  only asks KDE for the panel; Plasma 6.7 may not open it.
+- Ctrl, Alt, Super or Shift on for one key, and that key held: it repeated without the
+  modifier, so Ctrl + C became c, c, c. Such a press does not repeat any more. With the
+  modifier locked or held it does, as before.
+- Gamepads: taken while Xbox + X were still down, so other programs never saw them let go.
+  Now taken once everything is let go.
+- steam_x = 0: closed and opened again at once, the controls were dead for up to 2 s.
+- On a PC each key passed with a stick wrote an error to the log: no Deck to vibrate.
+- Changed from the review's version: a modifier that is on for one key and also held by a
+  finger still repeats, for AltGr as well.
+- Tests: every fix but the log one has a test that fails on 0.18.4. New: kde.py --lock, with
+  KDE's real lock screen. run.py starts its groups by exact name, as "trackpads" also
+  started dead_trackpads and the two disturbed each other.
+- Not tried on a Deck or with a real gamepad yet.
+
+
+2027-01-01  TRIAL 0.18.90, not released: all controls while Steam runs (with_steam = 3)
+---------------------------------------------------------------------------------------
+- User wanted it built after trying Steam's layouts by hand. Latest result, with 769 and with
+  480: the trackpads do not move the mouse and Thumbdeck still gets them. In the first test of
+  769 the right trackpad did move it; not explained, so the mouse stays blocked as before.
+- On the branch steam-trial only, and as a file for the user. Off by default, like the other
+  choices. Written in the review thread, read and tested again here.
+- While we are open Steam gets the layout of 769, its own interface, where buttons do nothing
+  on the desktop. So trackpads, sticks, all buttons and gamepads type.
+- The way back: 413080 (desktop layout) first, then 0. A small helper process does the telling,
+  so Steam gets its layout back even if we crash.
+- STEAM + X opens ours: Steam opens its keyboard when X is let go, so we switch the layout when
+  X goes down. Only a Deck can tell if that is quick enough. If not, Steam's keyboard comes,
+  ours goes and Steam's layout is restored.
+- While a game started by Steam runs, its layout is left alone.
+- Steam does not promise that this command stays as it is, so an update of Steam may break it.
+- Known gaps: Xbox + X does not open it next to Steam; a gamepad's right stick may still move
+  the mouse; Steam from Flatpak.
+- Tested with a stand-in for Steam, on real KWin too. NOT TRIED with the real Steam.
+- To decide after the Deck test: is STEAM + X reliable, does everything type exactly once, is
+  everything normal after closing?
+
+
+2027-01-01  TRIAL 0.18.91, not released: after the first test with the real Steam
+---------------------------------------------------------------------------------
+- User tried 0.18.90 on the Deck, "great success": STEAM + X opens Thumbdeck, and X, L2, L3,
+  R2, L4, R4 and L5 work in it. Three things were wrong:
+- STEAM + X also opened Steam's window. Steam's program has the messages "Guide button skipped
+  due to chording" and "... due to length": STEAM only counts as a tap when nothing was pressed
+  with it. We changed the layout while STEAM was held, so Steam probably forgot the X. Now the
+  layout only ever changes once STEAM is let go. Likely cause, to be confirmed on the Deck.
+- X alone with no keyboard open opened Steam's keyboard, as in Steam's desktop layout
+  (desktop_neptune.vdf: on pressing, so nothing can be done before). Now Steam's keyboard is
+  closed with steam://close/keyboard as soon as KWin shows it, and ours opens. This also
+  happens with STEAM + X, where Steam opens its own when X is let go.
+- So that it does not flash up, KWin keeps it invisible until it closes, at most 1.5 s. If it
+  does not close, it is shown and ours goes, as before.
+- R5 seemed dead: it sends Esc, but nothing on the keyboard showed it. Now the Tab key turns
+  into a lit "Esc" while R5 is held, as the other back buttons do on their keys.
+- Still tested with a stand-in for Steam only, on real KWin.
+
+
+2027-01-01  0.18.91 tried by the user on the Deck with the real Steam: all four checks pass
+-------------------------------------------------------------------------------------------
+- STEAM + X opens and closes Thumbdeck and Steam's window stays away. So the cause was right:
+  Steam's layout must not change while STEAM is held.
+- X alone in a text field opens Thumbdeck, the same as STEAM + X.
+- R5 is fine now that it shows.
+- After closing, the mouse, clicks and the STEAM button work as usual.
+- Not tried yet: while a Steam game runs, a gamepad next to Steam, longer everyday use.
+- Open: whether it goes into the next release. It would stay an option that is off by default.
+
+
+2027-01-01  0.18.91 with games, tried by the user on the Deck
+-------------------------------------------------------------
+- Game started by Steam, in Desktop Mode: X belongs to the game and STEAM + X opens Steam's
+  own keyboard. User: "this is perfect behavior". Keep it like this.
+- Game from GOG, not started by Steam, with Steam running: X and STEAM + X open the keyboard.
+  For Steam that is still the desktop, where X is "Show Keyboard" in its layout. Left as it is:
+  without us Steam's keyboard would open instead. Adding the game to Steam avoids it.
+- Not tried yet: a gamepad next to Steam.
+
+
+2027-01-01  v0.19.0  All controls while Steam runs
+--------------------------------------------------
+- New choice under "Use with Steam (experimental)": All controls. X or STEAM + X opens
+  Thumbdeck instead of Steam's keyboard, and trackpads, sticks, buttons and back buttons work
+  as without Steam. Off by default.
+- How: while Thumbdeck is open, Steam is told to use a button layout that does nothing on the
+  desktop. It gets its own back when Thumbdeck closes, even after a crash.
+- Tried by the user on a Steam Deck with Steam running. Games started by Steam keep their
+  controls, and STEAM + X opens Steam's own keyboard there.
+- Not tried with a real gamepad next to Steam: Xbox + X does not open Thumbdeck there, and its
+  right stick may also move the mouse.
+- Experimental, as an update of Steam may change the command that this needs.
+- For everybody: while R5 is held, the Tab key shows a lit "Esc". It looked dead before.
+- The trials 0.18.90 and 0.18.91 were never released.
+
+
+2027-01-01  v0.20.0  Steam or Thumbdeck: three clear choices
+------------------------------------------------------------
+- User's idea: now that all controls work next to Steam, "Trackpads" and "Touch, mouse" have
+  no purpose. Thumbdeck always works the same, and the setting only says what opens it:
+  - Steam only: Thumbdeck stays closed while Steam runs. Still the default.
+  - Side by side: X and STEAM + X open Steam's keyboard, a text field or the app menu opens
+    Thumbdeck.
+  - Thumbdeck only: all of them open Thumbdeck.
+- In games started by Steam the only keyboard is Steam's, with every choice. The app menu then
+  says so.
+- Who had "Touch, mouse" or "Trackpads" gets "Side by side", "All controls" becomes
+  "Thumbdeck only". In the config file that is with_steam = 0, 1 or 3. 2 was dropped and
+  counts as 1.
+- Steam starting closes Thumbdeck, always. STEAM + X closes it too while it is open, also side
+  by side; the next STEAM + X is Steam's again.
+- Gone with it: typing with only the trackpads next to Steam, and the option steam_grips.
+  What stays: the remembered click force, as Steam makes the pads firmer, and blocking the
+  mouse, as Steam may move it.
+- Settings window: no explanations above Size and Vibration, they speak for themselves. "Sticks
+  rest in the middle" is now "Stick cursor stays for", with a clearer explanation.
+- Tests: one test starts a pretend Steam game, and Thumbdeck looks for those on the whole
+  computer. So a test running at the same time saw its keyboard close now and then. Each test
+  now has its own name for the game.
+
+
+2027-01-01  v0.20.0  A desktop bottom row, and text at screen scales
+--------------------------------------------------------------------
+The user asked for a real modifier row before 0.20.0, as an option. "Bottom row: Like Steam" stays
+the default. "Desktop" has Ctrl, Super, Alt and the globe at the left, a shorter space bar, and Fn
+and Paste swapped (press = Fn, Shift = Paste). These modifiers act when pressed, without a long
+press: on for the next key, locked, off, or for as long as they are held.
+  - Holding the globe offers emoji (right above it, so hold and let go is enough) and the settings
+    (slide right). Shift + globe still opens the settings in both rows.
+  - Their names and the L4, L5, R4 badges look as on Caps (user). The widths follow the names, or
+    "Super" and its badge would touch in the standard size.
+  - Both rows are in one key table; shown() leaves out the keys of the other one.
+Both tabs of the window have the same preview now. The note about Steam lies over its top half
+instead of shrinking it, so that the keyboard does not move when changing tabs.
+Found by the user on CachyOS: text fell out of its box. Pango's line spacing factor gives about
+twice the distance when drawing at a scale such as 1.7 (42 instead of 24 units at 14 px). The Deck
+has scale 1, and so had all our tests. para() now places each line itself. Worth remembering: look
+at the window at a fractional scale as well (tests/run.py does now).
+
+
+2027-01-01  0.20.0 tried by the user
+------------------------------------
+- Steam Deck: "Side by side" works: X opens only Steam's keyboard, a tap on a text field opens
+  Thumbdeck.
+- Holding the globe and sliding to the cogwheel works.
+- CachyOS: the text in the settings window stays in its box.
+- Still not tried on a real device: a gamepad while Steam runs.
