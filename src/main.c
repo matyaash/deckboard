@@ -24,6 +24,7 @@
 #include <sys/mman.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <systemd/sd-bus.h>
 #include <time.h>
 #include <unistd.h>
@@ -754,7 +755,7 @@ static void with_steam_changed(void);
 static void reopen(void);
 static void settings_show(bool on);
 
-static void setting_choose(enum setting s, int n)
+static void setting_set(enum setting s, int n)
 {
 	static const int rest[] = {0, 500, 1000, 2000};
 	switch (s) {
@@ -763,10 +764,15 @@ static void setting_choose(enum setting s, int n)
 	case VIBRATION: cfg.haptics = n; break;
 	case SIZE: cfg.standard = n; break;
 	case WITH_STEAM: cfg.with_steam = atoi(settings[s].value[n]); break;
-	default: return;
+	default: break;
 	}
-	config_store(settings[s].name, settings[s].value[n]);
 	dirty = true;
+}
+
+static void setting_choose(enum setting s, int n)
+{
+	setting_set(s, n);
+	config_store(settings[s].name, settings[s].value[n]);
 	if (s == WITH_STEAM)
 		with_steam_changed();
 	if (s == SIZE) {
@@ -3160,6 +3166,8 @@ static void release_and_go(void)
 	}
 }
 
+#include "window.c"
+
 int main(int argc, char **argv)
 {
 	const char *cmd = argc > 1 ? argv[1] : "toggle";
@@ -3168,6 +3176,8 @@ int main(int argc, char **argv)
 		puts("deckboard " VERSION);
 		return 0;
 	}
+	if (!strcmp(cmd, "window")) /* only for appimage.sh */
+		return window_main(argc > 2 && !strcmp(argv[2], "manage"));
 	if (!daemon && !quit && strcmp(cmd, "toggle")) {
 		puts("usage: deckboard [toggle|daemon|quit|--version]\n"
 		     "  toggle  show or hide the keyboard (starts it if needed)\n"

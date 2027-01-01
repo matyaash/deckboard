@@ -847,3 +847,30 @@ DECISIONS
 
 STILL OPEN
 - Not tried on a real Deck: opening it from the file manager, and Gear Lever.
+
+
+2027-01-01  v0.13.0  Introduction, install, settings with a live preview
+-------------------------------------------------------------------------
+- From the user: the AppImage opened on the Deck by double-click, without making it
+  executable first. Next: use its window for a short introduction and an overview of the
+  modes, then install, then the settings with a preview, with "keep defaults" as an option.
+
+DECISIONS
+- Our own small window now (src/window.c, "deckboard window"), instead of KDE's kdialog:
+  that cannot show a preview. Still no toolkit: it uses the drawing code we have, and the
+  program grew by about 16 KB.
+- The preview IS the keyboard: the same layout() and draw(), only smaller. So it can't drift
+  away from the real thing. Colors and size show in it; picking a vibration is felt at once.
+- Nothing is saved until Save. "Keep defaults" ("Keep my settings" if there are any) leaves
+  the file alone. Save changes only the lines that differ and restarts the keyboard.
+- When Deckboard is installed the same window offers updates, settings, the introduction and
+  removal. Update and remove are still done by appimage.sh with plain questions, and so is
+  everything if the window can't be shown.
+- An update keeps the settings and does not show the introduction again.
+
+DISCOVERY
+- A test where the first tap did nothing: KWin adds a simulated touchscreen only with its
+  first touch, so the window could not hear that one. Not a fault of the window.
+
+STILL OPEN
+- Not tried on a real Deck: the window by touch and trackpad, and feeling the vibration.

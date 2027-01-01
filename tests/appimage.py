@@ -29,7 +29,7 @@ def appimage(v, path):
     if not os.path.exists(d):
         os.makedirs(d + "/pkg")
         for f in ("setup.sh", "appimage.sh", "config.example", "deckboard.svg"): shutil.copy(f"{ROOT}/packaging/{f}", d + "/pkg")
-        shutil.copy(f"{ROOT}/packaging/appimage.sh", d + "/AppRun"); open(d + "/pkg/VERSION", "w").write(v + "\n"); shutil.copy("/bin/true", d + "/pkg/deckboard")
+        shutil.copy(f"{ROOT}/packaging/appimage.sh", d + "/AppRun"); open(d + "/pkg/VERSION", "w").write(v + "\n"); script(d + "/pkg/deckboard", f'[ "$1" = window ] || exit 0; echo "$DECKBOARD_SCRIPT $2" >"{T}/window"; exit "$(cat "{T}/end" 2>/dev/null || echo 3)"\n')
     script(path, f'export APPIMAGE=$(readlink -f "$0"); exec "{d}/AppRun" "$@"\n# {v}\n'); return path
 def run(path, *args, answers=()):
     open(T + "/asked", "w").close(); open(T + "/answers", "w").write("".join(f"{a}\n" for a in answers))
@@ -71,6 +71,12 @@ try:
     appimage("0.13.0", app); run(app, answers=[0, 1, 0]); run(app, answers=[1, 1]); check("Remove, then Cancel", have(), ["0.13.0"])
     run(app, answers=[1, 0, 0]); rest = [os.path.relpath(os.path.join(d, f), H) for d, _, fs in os.walk(H) for f in fs if f != "kwinrc"]
     check("Remove leaves only the AppImage", rest, ["Downloads/Deckboard-x86_64.AppImage"])
+    # our own window; until here it "could not be shown", and plain questions were asked instead
+    def ends(code, *answers): open(T + "/end", "w").write(str(code)); return run(app, answers=answers)
+    check("the window for a first install asks nothing else", (ends(0), open(T + "/window").read().split()[1:], have()), ("", [], []))
+    subprocess.run([open(T + "/window").read().strip(), "--install-only"], env=env | {"APPIMAGE": app}, capture_output=True); check("it installs through the script", (have(), where()), (["0.13.0"], app))
+    check("the window when installed", (ends(0), open(T + "/window").read().split()[-1]), ("", "manage")); check("its update button", "Could not look" in ends(10, 0))
+    ends(11, 1); check("Remove, then Cancel", have(), ["0.13.0"]); ends(11, 0, 0); check("its Remove button", have(), [])
     for real in sys.argv[1:]:
         shutil.copy(real, app); os.chmod(app, 0o755); env["APPIMAGE_EXTRACT_AND_RUN"] = "1"; v = open(ROOT + "/VERSION").read().strip()
         run(app, answers=[0, 1, 0]); check("the real AppImage installs", (have(), where(), subprocess.run([B + "/current/deckboard", "--version"], capture_output=True, text=True).stdout.split()[-1:]), ([v], app, [v]))

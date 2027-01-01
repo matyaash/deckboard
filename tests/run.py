@@ -568,6 +568,52 @@ def test_settings():
     d.axis(17, 1); d.axis(17, 0); d.pad("SOUTH"); d.keys(); d.pad("EAST"); check("settings: with a gamepad too", (d.visible(), "tint_right = orange" in conf()), (True, True))
     d.pad("EAST"); check("settings: B then closes the keyboard", d.visible(), False); d.close()
 
+def test_window():
+    """The window of the AppImage. Its work is done by a pretend script."""
+    A = dict(NEXT=1, BACK=2, CLOSE=3, INSTALL=4, GO_ON=5, SAVE=6, KEEP=7, KDE=8, UPDATE=9, REMOVE=10, SETTINGS=11, INTRO=12, MANAGE=13)
+    PAGE = ["intro", "ways", "busy", "trouble", "settings", "ready", "manage"]; C = lambda s, n: 100 + s * 16 + n
+    d = Desk(); conf = P("cfg/deckboard/config"); os.makedirs(P("bin"), exist_ok=True)
+    def script(name, text): open(P(name), "w").write("#!/bin/bash\n" + text); os.chmod(P(name), 0o755)
+    script("bin/systemsettings", f'echo "$@" >"{P("kdepage")}"\n')
+    e = env | dict(WAYLAND_DISPLAY=d.env["WAYLAND_DISPLAY"], DECKBOARD_TEST_WINDOW=P("window"), DECKBOARD_SCRIPT=P("script"), PATH=P("bin") + ":" + os.environ["PATH"])
+    ptr = subprocess.Popen([POINTER], env=e, stdin=subprocess.PIPE, text=True)
+    def send(*l):
+        for x in l: ptr.stdin.write(x + "\n"); ptr.stdin.flush(); time.sleep(.06)
+    def page(): return PAGE[int(open(P("window")).readline().split()[1])]
+    def click(a): # the window is in the middle of the screen
+        at = {int(l.split()[0]): l.split()[1:] for l in open(P("window")).read().splitlines()[1:]}; x, y = at[a if isinstance(a, int) else A[a]]
+        send(f"m {int(x) + 160} {int(y) + 75}", "d", "u")
+    def go(a, wait=.25):
+        click(a); time.sleep(wait); return page()
+    def start(*a):
+        if os.path.exists(P("window")): os.unlink(P("window"))
+        w = subprocess.Popen([BIN, "window", *a], env=e)
+        for _ in range(60):
+            if os.path.exists(P("window")) and open(P("window")).read().count("\n") > 1: break
+            time.sleep(.05)
+        time.sleep(.2); return w
+    install = f'echo "$1" >>"{P("did")}"; sleep .4; cp "{ROOT}/packaging/config.example" "{conf}"\n'; did = lambda: open(P("did")).read().split()
+    os.unlink(conf); script("script", install + 'echo "Installed version 1"\necho "PROBLEM: no permission"\necho "  do this"\necho "Last step: pick it"\n')
+    w = start(); d.shot("window-intro"); check("window: starts with the introduction", page(), "intro")
+    check("window: then the ways to use it", go("NEXT"), "ways"); d.shot("window-ways"); check("window: and back", (go("BACK"), go("NEXT")), ("intro", "ways"))
+    check("window: nothing is installed before", os.path.exists(P("did")), False)
+    check("window: installs", go("INSTALL", .1), "busy"); time.sleep(.7); d.shot("window-trouble"); check("window: shows what is missing", (page(), did()), ("trouble", ["--install-only"]))
+    check("window: then the settings", go("GO_ON"), "settings"); d.shot("window-settings"); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
+    spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
+    was = look(285, 75 + 320); go(C(0, 1)); go(C(1, 6)); check("window: and so does a color", look(285, 75 + 320) != was, True); go(C(3, 3)); d.shot("window-chosen")
+    check("window: nothing is saved yet", open(conf).read(), orig)
+    script("script", f'echo "$1" >>"{P("did")}"\n'); check("window: Save", (go("SAVE", .5), did()), ("ready", ["--install-only", "--restart"])); d.shot("window-ready")
+    new = open(conf).read(); check("window: only the choices changed in the file", [l for l in new.splitlines() if l not in orig.splitlines()], ["size = standard", "haptics = 3", "tint_left = purple", "tint_right = teal"])
+    go_end = lambda a: (click(a), w.wait(3))[1]
+    check("window: opens KDE's page", (go_end("KDE"), time.sleep(.2), open(P("kdepage")).read().strip()), (0, None, "kcm_virtualkeyboard"))
+    w = start("manage"); d.shot("window-manage"); check("window: when installed", page(), "manage"); check("window: the introduction again", (go("INTRO"), go("NEXT"), go("MANAGE")), ("intro", "ways", "manage"))
+    go("SETTINGS"); go(C(5, 0)); go(C(0, 3)); check("window: Keep changes nothing", (go("KEEP"), open(conf).read() == new, len(did())), ("manage", True, 2))
+    go("SETTINGS"); d.shot("window-kept"); go(C(2, 0)); check("window: saving from there", (go("SAVE", .5), "stick_rest = 0\n" in open(conf).read(), len(did())), ("manage", True, 3))
+    check("window: Remove is left to the script", go_end("REMOVE"), 11); w = start("manage"); check("window: and so are updates", go_end("UPDATE"), 10)
+    script("script", "echo disk full; exit 1\n"); w = start(); go("NEXT"); check("window: failing to install", go("INSTALL", .5), "trouble"); d.shot("window-failed"); check("window: ends there", go_end("CLOSE"), 0)
+    w = start(); w.terminate(); w.wait(); check("window: without a desktop it says so", subprocess.run([BIN, "window"], env=e | {"WAYLAND_DISPLAY": "none"}).returncode, 3)
+    check("window: the keyboard did not notice", (d.keys(), d.visible()), ("", False)); ptr.stdin.close(); ptr.wait(3); d.close()
+
 def test_extra_keys():
     """Keys that only some countries' keyboards have, next to the Shift keys."""
     for layout, x, side, want in (("de", 215, L, "86"), ("fr", 215, L, "86"), ("br", 1060, R, "89"), ("us", 215, L, "z"), ("cz", 215, L, "86")):

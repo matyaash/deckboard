@@ -78,11 +78,17 @@ update_window() {
 	say "The download did not work or was damaged. Nothing has changed."
 }
 window() {
-	local have mine; have=$(installed); mine=$(cat "$pkg/VERSION")
+	local have mine how="" r=3; have=$(installed); mine=$(cat "$pkg/VERSION")
+	if [ -z "$have" ] || [ "$have" = "$mine" ]; then # our own window, with a preview
+		[ -n "$have" ] && { how=manage; remember; }
+		DECKBOARD_SCRIPT=$pkg/appimage.sh "$pkg/deckboard" window $how 2>/dev/null; r=$?
+		case $r in 10) update_window ;; 11) remove_window ;; esac
+	fi
+	case $r in 0 | 10 | 11) return 0 ;; esac
+	# An update, or the window could not be shown: plain questions.
 	if [ -z "$have" ]; then
 		[ "$(ask "Deckboard $mine is an on-screen keyboard for the Steam Deck that works without Steam."$'\n\n'"Install it into your home folder?" Install Cancel)" = 1 ] && install_window
 	elif [ "$have" = "$mine" ]; then
-		remember
 		case $(ask "Deckboard $have is installed." "Check for updates" Remove Close) in 1) update_window ;; 2) remove_window ;; esac
 	else
 		local verb="Update to $mine"; newer "$have" "$mine" && verb="Go back to $mine"
@@ -112,6 +118,8 @@ login() {
 }
 case ${1:-} in
 --install) install_window ;;
+--install-only) install ;; # these two are for our window
+--restart) "$base/current/setup.sh" restart ;;
 --update-quietly) # the AppImage was replaced; never go back to an older version unasked
 	mine=$(cat "$pkg/VERSION")
 	if newer "$mine" "$(installed)"; then install >/dev/null && notice "Deckboard is updated to version $mine."; else remember; fi ;;

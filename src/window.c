@@ -1,0 +1,627 @@
+/* The window of the AppImage: introduction, installing, and the settings with a preview.
+ * Part of main.c, as the preview is drawn by the very code that draws the keyboard.
+ * packaging/appimage.sh runs it and does the work. */
+#include "xdg-decoration-unstable-v1.h"
+#include "xdg-shell.h"
+
+enum { WIN_W = 960, WIN_H = 650, EDGE = 24, INNER = WIN_W - 2 * EDGE, ASIDE_Y = WIN_H - 58 };
+/* How it ended, for appimage.sh. Anything else means that the window could not be shown. */
+enum { END_CLOSED = 0, END_UPDATE = 10, END_REMOVE = 11, END_NO_WINDOW = 3 };
+enum page { INTRO, WAYS, BUSY, TROUBLE, SETTINGS, READY, MANAGE } page;
+enum act { NONE, NEXT, BACK, CLOSE_IT, INSTALL, GO_ON, SAVE, KEEP, KDE_PAGE, UPDATE_IT, REMOVE_IT, TO_SETTINGS, TO_INTRO, TO_MANAGE,
+	   CHOICE = 100 };
+
+static struct wl_surface *win;
+static struct xdg_wm_base *wm_base;
+static struct zxdg_decoration_manager_v1 *decorations;
+static struct wl_callback *win_cb;
+static int win_w = WIN_W, win_h = WIN_H;
+static double win_zoom, win_x, win_y, mx = -1, my = -1;
+static struct widget { double x, y, w, h; int act; } widgets[64];
+static int nwidgets, held;	/* the action pressed and not let go yet */
+static int win_end = -1;
+static bool finger;	/* on the window: what the mouse pointer does meanwhile is no matter */
+static int finger_id;
+static bool managing, had_config, selected;
+static int before[NSETTINGS], about;	/* the settings as they were; the one explained */
+static char report[4096];
+static int report_fd = -1;
+static size_t report_len;
+static pid_t worker;
+static enum page after_work;
+
+static const char *const explain[NSETTINGS] = {
+	[TINT_LEFT] = "A hint of color on the keys your left hand reaches, and on its cursor.",
+	[TINT_RIGHT] = "A hint of color on the keys your right hand reaches, and on its cursor.",
+	[REST] = "Gamepads: how long a stick you let go stays on the key in the middle, ready to type with the trigger.",
+	[VIBRATION] = "How strongly the Deck's trackpads answer. Pick one to feel it.",
+	[WITH_STEAM] = "Off: while Steam runs you get Steam's keyboard. The others also open Deckboard when you tap a text field.",
+	[SIZE] = "Compact leaves more room for your windows. Standard is as large as Steam's keyboard.",
+};
+
+/* Text over several lines; returns the height. */
+static double para(cairo_t *c, const char *s, double px, double x, double y, double w, double alpha)
+{
+	PangoLayout *pl = pango_cairo_create_layout(c);
+	PangoFontDescription *d = pango_font_description_from_string(FONT);
+	pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
+	pango_layout_set_font_description(pl, d);
+	pango_font_description_free(d);
+	pango_layout_set_width(pl, w * PANGO_SCALE);
+	pango_layout_set_line_spacing(pl, 1.25);
+	pango_layout_set_text(pl, s, -1);
+	int tw, th;
+	pango_layout_get_pixel_size(pl, &tw, &th);
+	color(c, COL_TEXT, alpha);
+	cairo_move_to(c, x, y);
+	pango_cairo_show_layout(c, pl);
+	cairo_new_path(c);
+	g_object_unref(pl);
+	return th;
+}
+
+static bool widget(double x, double y, double w, double h, int act)
+{
+	if (nwidgets < (int)(sizeof widgets / sizeof *widgets))
+		widgets[nwidgets++] = (struct widget){x, y, w, h, act};
+	return mx >= x && mx < x + w && my >= y && my < y + h;
+}
+
+static void button_at(cairo_t *c, const char *s, double x, double y, double w, int act, bool main)
+{
+	bool hot = widget(x, y, w, 38, act);
+	color(c, held == act && hot ? 0xffffff : main ? COL_ACCENT : hot ? 0x3d4450 : COL_KEY, 1);
+	rounded(c, x, y, w, 38, 4);
+	cairo_fill(c);
+	color(c, held == act && hot ? COL_KEY : COL_TEXT, 1);
+	text(c, s, 15, main ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, w, .5, y + 19);
+}
+
+/* The bottom half of a desktop with the keyboard on it, drawn as the keyboard draws itself. */
+static void preview(cairo_t *c, double y, double h)
+{
+	double s = INNER / (double)PANEL_MAX_W;
+	cairo_save(c);
+	rounded(c, EDGE, y, INNER, h, 6);
+	cairo_clip(c);
+	cairo_pattern_t *p = cairo_pattern_create_linear(0, y, 0, y + h);
+	cairo_pattern_add_color_stop_rgb(p, 0, .23, .43, .65);
+	cairo_pattern_add_color_stop_rgb(p, 1, .16, .29, .45);
+	cairo_set_source(c, p);
+	cairo_paint(c);
+	cairo_pattern_destroy(p);
+	cairo_translate(c, EDGE, y + h - panel_h() * s);
+	cairo_scale(c, s * zoom(), s * zoom());
+	panel_x = 0;
+	panel_w = PANEL_MAX_W / zoom();
+	layout();
+	cairo_rectangle(c, 0, 0, panel_w, PANEL_H);
+	cairo_clip(c);
+	/* one cursor for each hand, to show their colors */
+	static const int at[2] = {KEY_W, KEY_L};
+	for (int i = 0; i < 2; i++)
+		for (int n = 0; n < NKEYS; n++)
+			if (keys[n].type == CHAR && keys[n].code == at[i])
+				slots[S_LEFT + i] = (struct slot){.active = true, .hover = &keys[n],
+					.x = keys[n].x + keys[n].width / 2, .y = keys[n].y + CAP_H / 2.};
+	draw(c);
+	cairo_restore(c);
+}
+
+static void card(cairo_t *c, double x, double y, double w, double h, const char *title, const char *s)
+{
+	color(c, COL_KEY, 1);
+	rounded(c, x, y, w, h, 6);
+	cairo_fill(c);
+	color(c, COL_TEXT, 1);
+	text(c, title, 17, PANGO_WEIGHT_BOLD, x + 16, w, 0, y + 26);
+	para(c, s, 14, x + 16, y + 46, w - 32, .8);
+}
+
+static void heading(cairo_t *c, const char *s)
+{
+	color(c, COL_TEXT, 1);
+	text(c, s, 26, PANGO_WEIGHT_BOLD, EDGE, INNER, 0, 36);
+}
+
+static void draw_settings(cairo_t *c)
+{
+	static const enum setting order[] = {SIZE, TINT_LEFT, TINT_RIGHT, VIBRATION, REST, WITH_STEAM};
+	heading(c, "Make it yours");
+	preview(c, 62, 268);
+	for (int r = 0; r < NSETTINGS; r++) {
+		enum setting s = order[r];
+		double y = 342 + r * 37, x = EDGE + 250;
+		int n = 0;
+		while (n < NTINTS && settings[s].choice[n])
+			n++;
+		color(c, COL_TEXT, s == (enum setting)about ? 1 : .75);
+		text(c, settings[s].title, 15, PANGO_WEIGHT_NORMAL, EDGE, 250, 0, y + 16);
+		double w = (WIN_W - EDGE - x + 3) / n;
+		for (int i = 0; i < n; i++) {
+			bool on = setting_now(s) == i, hot = widget(x + i * w, y, w - 3, 33, CHOICE + s * 16 + i);
+			color(c, on ? COL_ACCENT : hot ? 0x3d4450 : COL_KEY, 1);
+			cairo_rectangle(c, x + i * w, y, w - 3, 33);
+			cairo_fill(c);
+			color(c, COL_TEXT, 1);
+			bool dot = s <= TINT_RIGHT && i;
+			text(c, settings[s].choice[i], 14, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL,
+			     x + i * w + (dot ? 16 : 0), w - 3 - (dot ? 16 : 0), .5, y + 16.5);
+			if (dot) {
+				cairo_arc(c, x + i * w + 14, y + 16.5, 5.5, 0, 2 * M_PI);
+				color(c, tints[i].rgb, 1);
+				cairo_fill_preserve(c);
+				color(c, COL_TEXT, .6);
+				cairo_set_line_width(c, 1);
+				cairo_stroke(c);
+			}
+		}
+	}
+	para(c, explain[about], 13, EDGE, ASIDE_Y + 1, 500, .7);
+	button_at(c, had_config ? "Keep my settings" : "Keep defaults", WIN_W - EDGE - 340, ASIDE_Y, 190, KEEP, false);
+	button_at(c, "Save", WIN_W - EDGE - 140, ASIDE_Y, 140, SAVE, true);
+}
+
+static void draw_window(cairo_t *c)
+{
+	static const double right = WIN_W - EDGE;
+	nwidgets = 0;
+	switch (page) {
+	case INTRO:
+		heading(c, "Welcome to Deckboard");
+		para(c, "An on-screen keyboard for the Steam Deck that works without Steam. It looks and types like "
+			"the keyboard you know from Steam.", 16, EDGE, 66, INNER, .85);
+		preview(c, 130, 290);
+		para(c, "Close Steam and press STEAM + X to open or close it. On an ordinary gamepad: the Xbox, PS or Home "
+			"button + X (square).\nWhile Steam runs, STEAM + X opens Steam's own keyboard, and Deckboard steps aside.\n"
+			"It is installed into your home folder only. Open this file again to update or remove it.",
+		     15, EDGE, 438, INNER, .85);
+		button_at(c, managing ? "Back" : "Cancel", right - 290, ASIDE_Y, 140, managing ? TO_MANAGE : CLOSE_IT, false);
+		button_at(c, "Next", right - 140, ASIDE_Y, 140, NEXT, true);
+		break;
+	case WAYS: {
+		double w = (INNER - 32) / 3., h = 168;
+		heading(c, "Ways to use it");
+		color(c, COL_TEXT, .6);
+		text(c, "TYPE WITH", 13, PANGO_WEIGHT_BOLD, EDGE, INNER, 0, 78);
+		card(c, EDGE, 92, w, h, "Trackpads", "A cursor for each thumb. Click the pad, or pull L2 or R2, to type. "
+		     "With your thumbs off the pads, L2 is Shift and R2 is Enter.");
+		card(c, EDGE + w + 16, 92, w, h, "Touch", "Tap the keys, or click them with a mouse. Hold a letter and slide "
+		     "to an accent, like \xc3\xa9 or \xc3\xb1.");
+		card(c, EDGE + 2 * (w + 16), 92, w, h, "Gamepad", "Xbox, PlayStation and others: each stick moves a cursor, its "
+		     "trigger types. Or use the D-pad and A.");
+		color(c, COL_TEXT, .6);
+		text(c, "OPEN IT BY", 13, PANGO_WEIGHT_BOLD, EDGE, INNER, 0, 290);
+		w = (INNER - 16) / 2.;
+		card(c, EDGE, 304, w, 112, "STEAM + X", "Works everywhere. The keyboard lies over your windows, at the bottom or at the top.");
+		card(c, EDGE + w + 16, 304, w, 112, "Tapping a text field", "The window makes room, so you always see what you type.");
+		color(c, COL_TEXT, .6);
+		text(c, "GOOD TO KNOW", 13, PANGO_WEIGHT_BOLD, EDGE, INNER, 0, 446);
+		para(c, "Hold the smiley, globe or Paste key for Ctrl, Alt or Super, and Tab for Esc.\n"
+			"Shift + Paste shows the F keys and arrows. Shift + globe opens the settings.\n"
+			"The globe switches between the languages you set up in KDE.", 15, EDGE, 462, INNER, .85);
+		button_at(c, "Back", right - 290, ASIDE_Y, 140, BACK, false);
+		button_at(c, managing ? "Done" : "Install", right - 140, ASIDE_Y, 140, managing ? TO_MANAGE : INSTALL, true);
+		break;
+	}
+	case BUSY:
+		color(c, COL_TEXT, 1);
+		text(c, after_work == SETTINGS ? "Installing\xe2\x80\xa6" : "Saving\xe2\x80\xa6", 22, PANGO_WEIGHT_NORMAL, 0, WIN_W, .5, WIN_H / 2.);
+		break;
+	case TROUBLE:
+		heading(c, after_work == SETTINGS ? "Installed, but something is missing" : "That did not work");
+		para(c, report, 13, EDGE, 66, INNER, .85);
+		if (after_work == SETTINGS)
+			para(c, "To copy text from here, run this file in Konsole with  --setup check  after its name.",
+			     13, EDGE, ASIDE_Y + 1, 620, .7);
+		button_at(c, after_work == SETTINGS ? "Next" : "Close", right - 140, ASIDE_Y, 140, after_work == SETTINGS ? GO_ON : CLOSE_IT, true);
+		break;
+	case SETTINGS:
+		draw_settings(c);
+		break;
+	case READY:
+		heading(c, selected ? "Deckboard is ready" : "One last step");
+		preview(c, 66, 290);
+		para(c, selected ? "Close Steam and press STEAM + X, or tap a text field."
+			: "KDE lets you pick one virtual keyboard. Pick Deckboard there and click Apply.\n"
+			  "Then close Steam and press STEAM + X, or tap a text field.", 17, EDGE, 378, INNER, .95);
+		para(c, "You can change the settings at any time with Shift + globe on the keyboard. Keep this file: open it "
+			"again to update or remove Deckboard.", 15, EDGE, 460, INNER, .75);
+		button_at(c, "Close", right - (selected ? 140 : 340), ASIDE_Y, 140, CLOSE_IT, selected);
+		if (!selected)
+			button_at(c, "Open KDE's page", right - 190, ASIDE_Y, 190, KDE_PAGE, true);
+		break;
+	case MANAGE:
+		heading(c, "Deckboard " VERSION " is installed");
+		preview(c, 66, 290);
+		button_at(c, "Check for updates", EDGE, 380, INNER / 2. - 8, UPDATE_IT, true);
+		button_at(c, "Settings", EDGE + INNER / 2. + 8, 380, INNER / 2. - 8, TO_SETTINGS, false);
+		button_at(c, "Introduction", EDGE, 430, INNER / 2. - 8, TO_INTRO, false);
+		button_at(c, "Remove\xe2\x80\xa6", EDGE + INNER / 2. + 8, 430, INNER / 2. - 8, REMOVE_IT, false);
+		button_at(c, "Close", right - 140, ASIDE_Y, 140, CLOSE_IT, false);
+		break;
+	}
+	const char *t = getenv("DECKBOARD_TEST_WINDOW"); /* where the buttons are */
+	FILE *f = t ? fopen(t, "w") : NULL;
+	if (f) {
+		fprintf(f, "page %d\n", page);
+		for (int i = 0; i < nwidgets; i++)
+			fprintf(f, "%d %.0f %.0f\n", widgets[i].act, win_x + (widgets[i].x + widgets[i].w / 2) * win_zoom,
+				win_y + (widgets[i].y + widgets[i].h / 2) * win_zoom);
+		fclose(f);
+	}
+}
+
+/* ---------- work, done by appimage.sh meanwhile ---------- */
+
+static void work(const char *what, enum page then)
+{
+	int p[2];
+	const char *script = getenv("DECKBOARD_SCRIPT");
+	report_len = 0;
+	*report = 0;
+	after_work = then;
+	page = BUSY;
+	if (!script || pipe2(p, O_CLOEXEC) < 0) {
+		page = TROUBLE;
+		return;
+	}
+	worker = fork();
+	if (worker == 0) {
+		sigset_t none;
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, &none, NULL);
+		dup2(p[1], 1);
+		dup2(p[1], 2);
+		execl(script, script, what, NULL);
+		_exit(127);
+	}
+	close(p[1]);
+	report_fd = p[0];
+}
+
+static void work_done(void)
+{
+	int st = 0;
+	close(report_fd);
+	report_fd = -1;
+	waitpid(worker, &st, 0);
+	dirty = true;
+	if (!WIFEXITED(st) || WEXITSTATUS(st)) {
+		if (after_work == SETTINGS)
+			after_work = TROUBLE; /* not installed */
+		page = TROUBLE;
+		return;
+	}
+	page = after_work;
+	if (page != SETTINGS)
+		return;
+	selected = !strstr(report, "Last step:");
+	/* Only what needs attention: from the first problem to the hints that follow. */
+	char *bad = strstr(report, "PROBLEM:"), *end = bad ? strstr(bad, "\nLast step:") : NULL;
+	if (bad && !end)
+		end = strstr(bad, "\nThen close Steam");
+	if (end)
+		*end = 0;
+	if (bad) {
+		memmove(report, bad, strlen(bad) + 1);
+		page = TROUBLE;
+	}
+}
+
+static void settings_begin(void)
+{
+	load_config();
+	for (int i = 0; i < NSETTINGS; i++)
+		before[i] = setting_now(i);
+	about = SIZE;
+	page = SETTINGS;
+}
+
+static void feel_vibration(void)
+{
+	int fd = cfg.haptics ? deck_open() : -1;
+	if (fd < 0)
+		return;
+	deck_haptic(fd, false, 300 * cfg.haptics);
+	deck_haptic(fd, true, 300 * cfg.haptics);
+	close(fd);
+}
+
+static void act(int a)
+{
+	dirty = true;
+	if (a >= CHOICE) {
+		about = (a - CHOICE) / 16;
+		setting_set(about, (a - CHOICE) % 16);
+		if (about == VIBRATION)
+			feel_vibration();
+		return;
+	}
+	switch (a) {
+	case NEXT: page = WAYS; break;
+	case BACK: case TO_INTRO: page = INTRO; break;
+	case CLOSE_IT: win_end = END_CLOSED; break;
+	case INSTALL: work("--install-only", SETTINGS); break;
+	case GO_ON: case TO_SETTINGS: settings_begin(); break;
+	case TO_MANAGE: page = MANAGE; break;
+	case KEEP:
+		for (int i = 0; i < NSETTINGS; i++)
+			setting_set(i, before[i]);
+		page = managing ? MANAGE : READY;
+		break;
+	case SAVE: {
+		bool changed = false;
+		for (int i = 0; i < NSETTINGS; i++)
+			if (setting_now(i) != before[i]) {
+				config_store(settings[i].name, settings[i].value[setting_now(i)]);
+				changed = true;
+			}
+		page = managing ? MANAGE : READY;
+		if (changed)
+			work("--restart", page); /* the keyboard reads them when it starts */
+		break;
+	}
+	case KDE_PAGE:
+		if (fork() == 0) {
+			setsid();
+			execlp("systemsettings", "systemsettings", "kcm_virtualkeyboard", NULL);
+			_exit(127);
+		}
+		win_end = END_CLOSED;
+		break;
+	case UPDATE_IT: win_end = END_UPDATE; break;
+	case REMOVE_IT: win_end = END_REMOVE; break;
+	}
+}
+
+/* ---------- Wayland ---------- */
+
+static void win_draw(void);
+static void win_frame(void *d, struct wl_callback *cb, uint32_t t)
+{
+	(void)d, (void)t;
+	wl_callback_destroy(cb);
+	win_cb = NULL;
+}
+static const struct wl_callback_listener win_frame_listener = {win_frame};
+
+static void win_draw(void)
+{
+	int s = viewport ? scale120 : 120, w = (win_w * s + 60) / 120, h = (win_h * s + 60) / 120;
+	struct buffer *b = configured && !win_cb && dirty ? buffer_get(w, h) : NULL;
+	if (!b)
+		return;
+	dirty = false;
+	win_zoom = fmin((double)win_w / WIN_W, (double)win_h / WIN_H);
+	win_zoom = fmin(win_zoom, 1);
+	win_x = (win_w - WIN_W * win_zoom) / 2;
+	win_y = (win_h - WIN_H * win_zoom) / 2;
+	cairo_surface_t *cs = cairo_image_surface_create_for_data(b->map, CAIRO_FORMAT_ARGB32, w, h, w * 4);
+	cairo_t *c = cairo_create(cs);
+	cairo_scale(c, (double)w / win_w, (double)h / win_h);
+	color(c, COL_PANEL, 1);
+	cairo_paint(c);
+	cairo_translate(c, win_x, win_y);
+	cairo_scale(c, win_zoom, win_zoom);
+	draw_window(c);
+	cairo_destroy(c);
+	cairo_surface_destroy(cs);
+	if (viewport)
+		wp_viewport_set_destination(viewport, win_w, win_h);
+	wl_surface_attach(win, b->wl, 0, 0);
+	wl_surface_damage_buffer(win, 0, 0, w, h);
+	win_cb = wl_surface_frame(win);
+	wl_callback_add_listener(win_cb, &win_frame_listener, NULL);
+	b->busy = true;
+	wl_surface_commit(win);
+}
+
+static void wm_ping(void *d, struct xdg_wm_base *b, uint32_t serial) { (void)d; xdg_wm_base_pong(b, serial); }
+static const struct xdg_wm_base_listener wm_listener = {wm_ping};
+static void xs_configure(void *d, struct xdg_surface *s, uint32_t serial)
+{
+	(void)d;
+	xdg_surface_ack_configure(s, serial);
+	configured = dirty = true;
+}
+static const struct xdg_surface_listener xs_listener = {xs_configure};
+static void tl_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *states)
+{
+	(void)d, (void)t, (void)states;
+	win_w = w > 0 ? w : WIN_W;
+	win_h = h > 0 ? h : WIN_H;
+}
+static void tl_close(void *d, struct xdg_toplevel *t) { (void)d, (void)t; win_end = END_CLOSED; }
+static const struct xdg_toplevel_listener tl_listener = {.configure = tl_configure, .close = tl_close};
+
+static int under(void)
+{
+	for (int i = 0; i < nwidgets; i++)
+		if (mx >= widgets[i].x && mx < widgets[i].x + widgets[i].w && my >= widgets[i].y && my < widgets[i].y + widgets[i].h)
+			return widgets[i].act;
+	return NONE;
+}
+static void moved(wl_fixed_t x, wl_fixed_t y)
+{
+	mx = (wl_fixed_to_double(x) - win_x) / win_zoom;
+	my = (wl_fixed_to_double(y) - win_y) / win_zoom;
+	dirty = true;
+}
+static void pressed(bool down)
+{
+	int a = under();
+	if (down)
+		held = a;
+	else if (a && a == held)
+		act(a);
+	if (!down)
+		held = NONE;
+	dirty = true;
+}
+static void wp_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *f, wl_fixed_t x, wl_fixed_t y)
+{
+	(void)d, (void)f;
+	if (cursor_mgr && !cursor_dev)
+		cursor_dev = wp_cursor_shape_manager_v1_get_pointer(cursor_mgr, p);
+	if (cursor_dev)
+		wp_cursor_shape_device_v1_set_shape(cursor_dev, s, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT);
+	if (!finger)
+		moved(x, y);
+}
+static void wp_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *f)
+{
+	(void)d, (void)p, (void)s, (void)f;
+	if (finger)
+		return;
+	mx = my = -1;
+	held = NONE;
+	dirty = true;
+}
+static void wp_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y)
+{ (void)d, (void)p, (void)t; if (!finger) moved(x, y); }
+static void wp_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t b, uint32_t st)
+{ (void)d, (void)p, (void)s, (void)t; if (b == BTN_LEFT && !finger) pressed(st); }
+static const struct wl_pointer_listener win_pointer = {
+	.enter = wp_enter, .leave = wp_leave, .motion = wp_motion, .button = wp_button, .axis = p_axis};
+static void wt_down(void *d, struct wl_touch *w, uint32_t s, uint32_t t, struct wl_surface *f, int32_t id, wl_fixed_t x, wl_fixed_t y)
+{
+	(void)d, (void)w, (void)s, (void)t, (void)f;
+	if (finger)
+		return;
+	finger = true;
+	finger_id = id;
+	moved(x, y);
+	pressed(true);
+}
+static void wt_up(void *d, struct wl_touch *w, uint32_t s, uint32_t t, int32_t id)
+{
+	(void)d, (void)w, (void)s, (void)t;
+	if (!finger || id != finger_id)
+		return;
+	pressed(false);
+	finger = false;
+	mx = my = -1;
+}
+static void wt_motion(void *d, struct wl_touch *w, uint32_t t, int32_t id, wl_fixed_t x, wl_fixed_t y)
+{ (void)d, (void)w, (void)t; if (finger && id == finger_id) moved(x, y); }
+static void wt_frame(void *d, struct wl_touch *w) { (void)d, (void)w; }
+static void wt_cancel(void *d, struct wl_touch *w) { (void)d, (void)w; finger = false; held = NONE; mx = my = -1; dirty = true; }
+static const struct wl_touch_listener win_touch = {
+	.down = wt_down, .up = wt_up, .motion = wt_motion, .frame = wt_frame, .cancel = wt_cancel};
+
+static void ws_caps(void *d, struct wl_seat *s, uint32_t have)
+{
+	(void)d;
+	if (have & WL_SEAT_CAPABILITY_POINTER && !wl_ptr)
+		wl_pointer_add_listener(wl_ptr = wl_seat_get_pointer(s), &win_pointer, NULL);
+	if (!(have & WL_SEAT_CAPABILITY_POINTER) && wl_ptr) { /* it may come back */
+		if (cursor_dev)
+			wp_cursor_shape_device_v1_destroy(cursor_dev);
+		cursor_dev = NULL;
+		wl_pointer_destroy(wl_ptr);
+		wl_ptr = NULL;
+	}
+	if (!(have & WL_SEAT_CAPABILITY_TOUCH) && wl_tch) {
+		wl_touch_destroy(wl_tch);
+		wl_tch = NULL;
+		finger = false;
+	}
+	if (have & WL_SEAT_CAPABILITY_TOUCH && !wl_tch)
+		wl_touch_add_listener(wl_tch = wl_seat_get_touch(s), &win_touch, NULL);
+	if (have & WL_SEAT_CAPABILITY_KEYBOARD && !wl_kbd) /* the labels of the user's language */
+		wl_keyboard_add_listener(wl_kbd = wl_seat_get_keyboard(s), &kbd_listener, NULL);
+}
+static void ws_name(void *d, struct wl_seat *s, const char *n) { (void)d, (void)s, (void)n; }
+static const struct wl_seat_listener win_seat = {ws_caps, ws_name};
+
+static void win_global(void *d, struct wl_registry *r, uint32_t name, const char *i, uint32_t v)
+{
+	(void)d;
+	if (!strcmp(i, "wl_compositor"))
+		compositor = wl_registry_bind(r, name, &wl_compositor_interface, v < 4 ? v : 4);
+	else if (!strcmp(i, "wl_shm"))
+		shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+	else if (!strcmp(i, "wl_seat") && !seat)
+		wl_seat_add_listener(seat = wl_registry_bind(r, name, &wl_seat_interface, v < 4 ? v : 4), &win_seat, NULL);
+	else if (!strcmp(i, "xdg_wm_base"))
+		xdg_wm_base_add_listener(wm_base = wl_registry_bind(r, name, &xdg_wm_base_interface, 1), &wm_listener, NULL);
+	else if (!strcmp(i, "zxdg_decoration_manager_v1"))
+		decorations = wl_registry_bind(r, name, &zxdg_decoration_manager_v1_interface, 1);
+	else if (!strcmp(i, "wp_viewporter"))
+		viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
+	else if (!strcmp(i, "wp_fractional_scale_manager_v1"))
+		scale_mgr = wl_registry_bind(r, name, &wp_fractional_scale_manager_v1_interface, 1);
+	else if (!strcmp(i, "wp_cursor_shape_manager_v1"))
+		cursor_mgr = wl_registry_bind(r, name, &wp_cursor_shape_manager_v1_interface, 1);
+}
+static void win_global_gone(void *d, struct wl_registry *r, uint32_t name) { (void)d, (void)r, (void)name; }
+static const struct wl_registry_listener win_registry = {win_global, win_global_gone};
+
+/* "deckboard window": for a first install, "deckboard window manage": when installed. */
+static int window_main(bool manage)
+{
+	managing = manage;
+	page = manage ? MANAGE : INTRO;
+	had_config = access(config_path(), F_OK) == 0;
+	load_config();
+	add_steam_fonts();
+	xkb = xkb_context_new(0);
+	set_keymap(xkb_keymap_new_from_names(xkb, NULL, 0));
+	display = wl_display_connect(NULL);
+	if (!display || !keymap)
+		return END_NO_WINDOW;
+	wl_registry_add_listener(wl_display_get_registry(display), &win_registry, NULL);
+	wl_display_roundtrip(display);
+	wl_display_roundtrip(display);
+	if (!compositor || !shm || !wm_base)
+		return END_NO_WINDOW;
+	int fd = deck_open(); /* show the button names of what is there */
+	if (fd >= 0)
+		close(fd);
+	else
+		pad_kind = KIND_XBOX;
+
+	surface = win = wl_compositor_create_surface(compositor);
+	surface_scaling();
+	struct xdg_surface *xs = xdg_wm_base_get_xdg_surface(wm_base, win);
+	xdg_surface_add_listener(xs, &xs_listener, NULL);
+	struct xdg_toplevel *top = xdg_surface_get_toplevel(xs);
+	xdg_toplevel_add_listener(top, &tl_listener, NULL);
+	xdg_toplevel_set_title(top, "Deckboard");
+	xdg_toplevel_set_app_id(top, "deckboard");
+	xdg_toplevel_set_min_size(top, WIN_W, WIN_H);
+	xdg_toplevel_set_max_size(top, WIN_W, WIN_H);
+	if (decorations)
+		zxdg_toplevel_decoration_v1_set_mode(zxdg_decoration_manager_v1_get_toplevel_decoration(decorations, top),
+						     ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	wl_surface_commit(win);
+	while (win_end < 0) {
+		while (wl_display_prepare_read(display) != 0)
+			wl_display_dispatch_pending(display);
+		win_draw();
+		wl_display_flush(display);
+		struct pollfd p[2] = {{wl_display_get_fd(display), POLLIN, 0}, {report_fd, POLLIN, 0}};
+		if (poll(p, 2, -1) < 0 && errno != EINTR)
+			break;
+		if (p[0].revents & POLLIN)
+			wl_display_read_events(display);
+		else
+			wl_display_cancel_read(display);
+		if (wl_display_dispatch_pending(display) < 0 || p[0].revents & (POLLHUP | POLLERR))
+			break;
+		if (report_fd >= 0 && p[1].revents) {
+			char more[512];
+			ssize_t n = read(report_fd, more, sizeof more);
+			size_t room = sizeof report - 1 - report_len;
+			if (n > 0) {
+				memcpy(report + report_len, more, (size_t)n < room ? (size_t)n : room);
+				report_len += (size_t)n < room ? (size_t)n : room;
+				report[report_len] = 0;
+			} else if (n == 0 || errno != EINTR) {
+				work_done();
+			}
+		}
+	}
+	return win_end < 0 ? END_CLOSED : win_end;
+}

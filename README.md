@@ -17,6 +17,11 @@ Download **[Deckboard-x86_64.AppImage](https://github.com/matyaash/deckboard/rel
 and open it. If KDE does not want to run it: right click > Properties > Permissions > allow executing. It unpacks the
 keyboard into your home folder; open it again to update or remove it.
 
+It starts with a short introduction, installs the keyboard, and then lets you choose size, colors,
+vibration and the rest with a live preview. Or keep the defaults. Open it again to change them.
+
+![Choosing the settings with a live preview](docs/images/installer-settings.png)
+
 Keep the AppImage. When it is replaced by a newer one, by its own "Check for updates" or by
 [Gear Lever](https://github.com/mijorus/gearlever), the keyboard follows at the next login or when you open it. If
 you delete it, you are asked at the next login whether the keyboard should go too.
