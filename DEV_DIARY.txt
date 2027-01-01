@@ -1396,3 +1396,12 @@ Found by the user on CachyOS: text fell out of its box. Pango's line spacing fac
 twice the distance when drawing at a scale such as 1.7 (42 instead of 24 units at 14 px). The Deck
 has scale 1, and so had all our tests. para() now places each line itself. Worth remembering: look
 at the window at a fractional scale as well (tests/run.py does now).
+
+
+2027-01-01  0.20.0 tried by the user
+------------------------------------
+- Steam Deck: "Side by side" works: X opens only Steam's keyboard, a tap on a text field opens
+  Thumbdeck.
+- Holding the globe and sliding to the cogwheel works.
+- CachyOS: the text in the settings window stays in its box.
+- Still not tried on a real device: a gamepad while Steam runs.
