@@ -594,6 +594,56 @@ def test_sticks():
         found.append(set(d.keys().replace("+", "").replace("-Shift", "").split()) - {"Shift"})
     check("sticks: a German row, with its extra key, is shared too", (found[0] | found[1], found[0] & found[1]), (set("zxcvbnm,./") | {"86"}, set())); d.close()
 
+def test_desktop_row():
+    """The other bottom row: real Ctrl, Super and Alt, Fn instead of Paste, and a globe to hold."""
+    os.makedirs(P("bin"), exist_ok=True); open(P("bin/plasma-emojier"), "w").write(f'#!/bin/sh\necho x >> "{P("emoji")}"\n'); os.chmod(P("bin/plasma-emojier"), 0o755)
+    env["PATH"] = P("bin") + ":" + os.environ["PATH"]; env["THUMBDECK_TEST_WINDOW"] = P("window")
+    emoji = lambda: (time.sleep(.3), len(open(P("emoji")).read().split()) if os.path.exists(P("emoji")) else 0)[1]
+    gone = lambda: not os.path.exists(P("window")) # only our own: another test may have one open
+    CTRL, SUPER, ALT, GLOBE, LEFT_KEY, RIGHT_KEY, FN = 46, 135, 224, 320, 911, 1015, 1120
+    def lp(x, row, hold=0, to=None):
+        d.left(*L(x, ROW[row])); d.down("LCLICK"); time.sleep(hold)
+        if to: d.left(*L(to, ROW[row])); time.sleep(.1); d.shot("desktop-globe")
+        d.up("LCLICK"); d.left()
+    def rp(x, row, hold=0): d.right(*R(x, ROW[row])); d.down("RCLICK"); time.sleep(hold); d.up("RCLICK"); d.right()
+    d = Desk(config="bottom_row = desktop\n"); d.chord(); d.shot("desktop"); d.keys()
+    lp(CTRL, 4); d.shot("desktop-ctrl"); lp(KX["q"], 1); lp(KX["q"], 1); check("desktop row: a press is Ctrl for one key", d.keys(), "+Ctrl q -Ctrl q")
+    lp(SUPER, 4); rp(KX["l"], 2); lp(ALT, 4); lp(50, 1); check("desktop row: Super and Alt", d.keys(), "+Meta l -Meta +Alt Tab -Alt")
+    lp(CTRL, 4); lp(CTRL, 4); lp(KX["q"], 1); lp(KX["w"], 1); lp(CTRL, 4); lp(KX["q"], 1); check("desktop row: twice locks, a third time is off", d.keys(), "+Ctrl q w -Ctrl q")
+    d.left(*L(CTRL, ROW[4])); d.down("LCLICK"); rp(KX["l"], 2); rp(KX["p"], 1); d.up("LCLICK"); d.left(); rp(KX["l"], 2)
+    check("desktop row: held, it is for as long as that", d.keys(), "+Ctrl l -Ctrl +Ctrl p -Ctrl l")
+    lp(CTRL, 4, .6); lp(KX["q"], 1); check("desktop row: a long press alone is still for the next key", d.keys(), "+Ctrl q -Ctrl")
+    d.down("L4"); rp(KX["l"], 2); d.up("L4"); check("desktop row: back buttons as before", d.keys(), "+Ctrl l -Ctrl")
+    rp(FN, 4); d.shot("desktop-fn"); lp(KX["1"], 0); rp(LEFT_KEY, 4); rp(RIGHT_KEY, 4); lp(ALT, 4); lp(385, 0); rp(FN, 4); lp(KX["1"], 0)
+    check("desktop row: Fn with a plain press, and out again", d.keys(), "F1 Left Menu +Alt F4 -Alt 1")
+    lp(60, 3); d.shot("desktop-shift"); rp(FN, 4); lp(KX["q"], 1); check("desktop row: Shift + Fn pastes", d.keys(), "+Ctrl v -Ctrl q")
+    lp(GLOBE, 4); check("desktop row: a tap on the globe opens nothing", (d.keys(), emoji(), gone()), ("", 0, True))
+    lp(GLOBE, 4, .6); check("desktop row: holding it and letting go is emoji", (d.keys(), emoji(), gone()), ("", 1, True))
+    d.tap("RIGHT"); d.tap("DOWN", "DOWN"); d.shot("desktop-dpad")
+    for _ in range(12): d.tap("LEFT")
+    for _ in range(4): d.tap("RIGHT")
+    d.down("A"); time.sleep(.1); d.up("A"); check("desktop row: the D-pad walks over all of it, to the space bar", d.keys(), "Space")
+    d.tap("LEFT"); d.down("A"); time.sleep(.6); d.up("A"); check("desktop row: and holds the globe too", (d.keys(), emoji()), ("", 2))
+    lp(GLOBE, 4, .6, 430); d.wait(lambda: os.path.exists(P("window")) and len(open(P("window")).read().splitlines()) > 2); check("desktop row: slid to the cogwheel it is the settings", (d.keys(), emoji(), gone()), ("", 2, False))
+    d.close()
+    d = Desk(config="bottom_row = desktop\nsize = standard\n", layout="cz"); d.chord(); d.shot("desktop-standard"); d.close()
+    d = Desk(config="bottom_row = desktop\n", layout="us"); d.chord(); d.keys()
+    for _ in range(2): d.tap("DOWN")
+    for _ in range(14): d.tap("LEFT")
+    d.tap("RIGHT"); d.tap("A"); check("the D-pad passes the keys a layout does not have", d.keys() != "", True); d.close()
+    del env["PATH"]; env["PATH"] = os.environ["PATH"]
+
+def test_window_scaled():
+    """At 170 % Pango once put lines twice as far apart, so that text fell out of its box."""
+    d = Desk(size="1920x1200", scale="1.7", config="with_steam = 1\nsize = standard\n")
+    w = subprocess.Popen([BIN, "window", "steam"], env=d.env | {"THUMBDECK_TEST_WINDOW": P("window")}); time.sleep(1.5)
+    d.shot("window-scaled"); page = open(P("window")).readline().split()[1]
+    im = Image.open(os.path.join(SHOTS, "window-scaled.png")).convert("L"); x0, y0 = (1920 - 960 * 1.7) / 2, (1200 - 650 * 1.7) / 2
+    row = lambda y: max(im.crop((round(x0 + 45 * 1.7), round(y0 + y * 1.7), round(x0 + 250 * 1.7), round(y0 + y * 1.7) + 1)).tobytes())
+    lit = [y for y in range(100, 155) if row(y) > 110]; gaps = [b - a for a, b in zip(lit, lit[1:]) if b - a > 4]
+    check("scaled: the settings page", page, "4"); check("scaled: both lines are in the box, close together", (len(gaps), max(gaps) < 20, max(lit) < 150), (1, True, True))
+    w.kill(); w.wait(); d.close()
+
 def test_settings():
     """Shift + globe closes the keyboard and opens the window, which a gamepad and arrow keys can use too."""
     conf = lambda: open(P("cfg/thumbdeck/config")).read(); G = (158, ROW[4]); SH = (90, ROW[3])
@@ -619,8 +669,8 @@ def test_settings():
     press(DOWN, ENTER); check("keys: Enter picks a theme, not saved yet", (state(), "theme" in conf()), (("themes", 56), False))
     check("keys: up to the hands, the custom ones and the tabs", (press(UP, UP)[1] in (40, 41, 42), press(RIGHT, RIGHT, RIGHT, RIGHT)[1], press(UP)[1]), (True, 65, 16))
     check("keys: the settings", press(ENTER), ("settings", 16)); seen = set()
-    for c in (DOWN, DOWN, DOWN, DOWN): seen.add((press(c)[1] - 100) // 16)
-    check("keys: each row can be reached", len(seen), 4); d.shot("settings-rows"); press(RIGHT, ENTER)
+    for c in (DOWN,) * 5: seen.add((press(c)[1] - 100) // 16)
+    check("keys: each row can be reached", len(seen), 5); d.shot("settings-rows"); press(RIGHT, ENTER)
     check("keys: Esc does not lose the choices, it goes to Save", press(ESC), ("settings", 5)); k.stdin.write("28\n"); k.stdin.flush(); d.wait(gone)
     new = [l for l in conf().splitlines() if l.startswith("theme")]; check("keys: saved, the rest of the file is kept", (new, conf().startswith("# mine\nhaptics"), "pad_scale = 1.0" in conf()), (["theme_left = solarized", "theme_right = solarized"], True, True))
     d.chord(); check("settings: the keyboard has them at once", d.pixel(450, 800 - 239 + ROW[4] + 12), "002b36"); d.left(*L(KX["w"], ROW[1])); d.tap("LCLICK"); d.left(); check("settings: and types", d.keys(), "w")
@@ -743,8 +793,9 @@ def test_window():
     check("window: then the themes", go("SETTINGS"), "themes"); d.shot("window-themes"); K = lambda n: 50 + n; B, LH, RH = 40, 41, 42; kb = lambda: (d.pixel(455, 375), d.pixel(845, 262)); was = kb(); own = d.pixel(700, 90); go(K(2)); d.shot("window-black"); check("window: a card changes the preview, not the window", (was, kb(), d.pixel(700, 90)), (("0e141b", "0e141b"), ("000000", "000000"), own))
     go(LH); go(K(3)); go(RH); go(K(4)); d.shot("window-two"); check("window: a theme for each hand", kb(), ("0a1420", "1c1513")); check("window: Shift shows the highlight of each", (d.pixel(160 + 24 + 60, 75 + 318 - 62), d.pixel(160 + 936 - 60, 75 + 318 - 62)), ("1fd1c1", "ff8a4c")); go(B); go(K(8)); check("window: both again", kb(), ("282a36", "282a36")); go(RH); go(K(4))
     check("window: the other settings next", go("T_SETTINGS"), "settings"); d.shot("window-settings"); check("window: there and back", (go("T_THEMES"), go("T_SETTINGS")), ("themes", "settings")); orig = open(conf).read(); look = lambda x, y: d.pixel(x, y)
-    spot = (160 + 24 + 100, 75 + 62 + 268 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
+    spot = (160 + 24 + 100, 75 + 62 + 256 - 200); was = look(*spot); go(C(5, 1)); check("window: standard size shows in the preview", look(*spot) != was, True)
     bar = lambda: d.pixel(160 + 24 + 1, 75 + 62 + 40); plain = bar(); go(C(4, 2)); d.shot("window-steam-ours"); pads_ = bar(); go(C(4, 1)); d.shot("window-steam-side"); check("window: says what to expect next to Steam", (pads_, bar(), go(C(4, 0)), bar() == plain, plain != pads_), ("1a9fff", "1a9fff", "settings", True, True))
+    go(C(6, 1)); d.shot("window-desktop"); go(C(5, 1)); d.shot("window-standard"); go(C(6, 0))
     go(C(3, 3)); d.shot("window-chosen")
     check("window: nothing is saved yet", open(conf).read(), orig)
     script("script", f'echo "$1" >>"{P("did")}"\n'); check("window: Save", (go("SAVE", .5), did()), ("ready", ["--install-only"])); d.shot("window-ready")

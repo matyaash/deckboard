@@ -66,12 +66,13 @@ static struct {
 	int haptics, trigger_click, chord, grips, top, cover_panel, with_steam, sticks;
 	int rest;		/* ms a stick let go stays on the middle key */
 	int standard;		/* as large as Steam's, else compact */
+	int desktop;		/* the bottom row: with Ctrl, Super and Alt, else as in Steam */
 	int theme[2];		/* of what the left and the right hand reach, in themes[] */
-} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 1, 2000, 0, {STEAM_LOOK, STEAM_LOOK}}; /* with_steam is off: this is a keyboard for when Steam is not there */
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 1, 2000, 0, 0, {STEAM_LOOK, STEAM_LOOK}}; /* with_steam is off: this is a keyboard for when Steam is not there */
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
-	    EMOJI, GLOBE, ARROW_LEFT, ARROW_RIGHT, PASTE, CLOSE };
+	    EMOJI, MODIFIER, GLOBE, ARROW_LEFT, ARROW_RIGHT, PASTE, CLOSE };
 struct key {
 	enum type type;
 	int code;
@@ -91,7 +92,7 @@ static struct key keys[] = {
 	C(KEY_K), C(KEY_L), C(KEY_SEMICOLON), C(KEY_APOSTROPHE), {ENTER, KEY_ENTER, 11.7},
 	{SHIFT_L, 0, 14}, C(KEY_102ND), C(KEY_Z), C(KEY_X), C(KEY_C), C(KEY_V), C(KEY_B), C(KEY_N), C(KEY_M),
 	C(KEY_COMMA), C(KEY_DOT), C(KEY_SLASH), C(KEY_RO), {SHIFT_R, 0, 14},
-	{EMOJI, 0, 8.2}, {GLOBE, 0, 8.2}, {SPACE, KEY_SPACE}, {ALTGR, 0, 8.2},
+	{EMOJI, 0, 8.2}, {MODIFIER, KEY_LEFTCTRL, 7}, {MODIFIER, KEY_LEFTMETA, 7}, {MODIFIER, KEY_LEFTALT, 7}, {GLOBE, 0, 8.2}, {SPACE, KEY_SPACE}, {ALTGR, 0, 8.2},
 	{ARROW_LEFT, KEY_LEFT, 8.2}, {ARROW_RIGHT, KEY_RIGHT, 8.2}, {PASTE, 0, 8.2},
 	{CLOSE, 0, 8.2},
 };
@@ -99,7 +100,7 @@ enum { NKEYS = sizeof keys / sizeof *keys };
 static const int row_start[ROWS + 1] = {0, 14, 28, 41, 55, NKEYS};
 
 /* What can be chosen in the window, see window.c: Shift + globe. */
-enum setting { THEME_LEFT, THEME_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, NSETTINGS };
+enum setting { THEME_LEFT, THEME_RIGHT, REST, VIBRATION, WITH_STEAM, SIZE, BOTTOM_ROW, NSETTINGS };
 static const struct {
 	const char *title, *name;		/* name: in the settings file */
 	const char *choice[5], *value[5]; /* the themes have their own list */
@@ -110,6 +111,7 @@ static const struct {
 	{"Vibration", "haptics", {"Off", "Light", "Normal", "Strong"}, {"0", "1", "2", "3"}},
 	{"Use with Steam (experimental)", "with_steam", {"Steam only", "Side by side", "Thumbdeck only"}, {"0", "1", "3"}},
 	{"Size", "size", {"Compact", "Standard"}, {"compact", "standard"}},
+	{"Bottom row", "bottom_row", {"Like Steam", "Desktop"}, {"steam", "desktop"}},
 };
 static bool have_altgr;		/* the ALTGR key is only shown for layouts that use it */
 static bool have_102nd, have_ro; /* the extra keys of European and Brazilian/Japanese keyboards */
@@ -140,7 +142,7 @@ struct slot {
 	int mod;		/* 1 + the modifier this long press switched on */
 	int64_t due;		/* long press or repeat deadline, 0 = none */
 	int nvar, sel;		/* open accent popup */
-	double ext_x, ext_y;
+	double ext_x, ext_y, ext_w;	/* ext_w: of one choice */
 	struct variant var[MAX_VAR];
 	int touch_id;
 };
@@ -446,7 +448,7 @@ static const char *layout_name(void)
 
 static bool shown(const struct key *k)
 {
-	return k->type == ALTGR ? have_altgr : k->code == KEY_102ND && k->type == CHAR ? have_102nd
+	return k->type == EMOJI ? !cfg.desktop : k->type == MODIFIER ? cfg.desktop : k->type == ALTGR ? have_altgr : k->code == KEY_102ND && k->type == CHAR ? have_102nd
 	     : k->code == KEY_RO && k->type == CHAR ? have_ro : true;
 }
 
@@ -462,12 +464,12 @@ static void layout(void)
 			}
 		for (int i = row_start[r]; i < row_start[r + 1]; i++) {
 			struct key *k = &keys[i];
+			k->row = r; /* also of hidden ones, for navigate() */
 			if (!shown(k))
 				continue;
 			k->width = avail * (k->w ? k->w : (100 - fixed) / flex) / 100;
 			k->x = x;
 			k->y = 3 + r * ROW_H;
-			k->row = r;
 			k->col = col++;
 			x += k->width;
 		}
@@ -504,18 +506,26 @@ static int fn_find(const struct key *k)
 	return -1;
 }
 
-/* Which modifier a key stands for, or -1. In the layer it is that key; otherwise a long
- * press makes it so, and it stays so while the modifier is on. */
+/* Which modifier a key stands for, or -1. The desktop row has real ones. In Steam's row other
+ * keys are that in the layer; otherwise a long press makes them so while the modifier is on. */
 static int mod_of(const struct key *k)
 {
+	if (cfg.desktop) {
+		for (int i = 0; i < NMODS; i++)
+			if (k->type == MODIFIER && k->code == mod_code[i])
+				return i;
+		return -1;
+	}
 	return k->type == EMOJI ? CTRL : k->type == GLOBE ? ALT
 	     : k->type == (fn ? ARROW_LEFT : PASTE) ? SUPER : -1;
 }
 static bool is_mod(const struct key *k)
 {
 	int m = mod_of(k);
-	return m >= 0 && (fn || (mods[m] && !(k->type == PASTE && shift)));
+	return m >= 0 && (fn || cfg.desktop || (mods[m] && !(k->type == PASTE && shift)));
 }
+/* The key next to Close is Paste, and with Shift Fn. In the desktop row it is the other way round. */
+static bool is_fn(void) { return fn || !shift == !!cfg.desktop; }
 static bool any_mod(void)
 {
 	for (int i = 0; i < NMODS; i++)
@@ -654,10 +664,12 @@ static void type_key(struct key *k)
 		tap(shift ? KEY_DOWN : KEY_RIGHT, false, false);
 		break;
 	case PASTE: {
-		if (fn || shift) {
+		if (is_fn()) {
 			fn = !fn;
-			shift &= 4;
-			shift_used = true;
+			if (!cfg.desktop) { /* Shift was for getting here */
+				shift &= 4;
+				shift_used = true;
+			}
 			return;
 		}
 		bool sh = false, ag = false;
@@ -678,6 +690,8 @@ static void type_key(struct key *k)
 	case EMOJI:
 		run("exec plasma-emojier");
 		break;
+	case MODIFIER: /* see slot_down() */
+		return;
 	case CLOSE:
 		if (shift) {
 			end_oneshots();
@@ -706,6 +720,7 @@ static int setting_now(enum setting s)
 	case REST: return cfg.rest >= 1500 ? 3 : cfg.rest >= 750 ? 2 : cfg.rest >= 250 ? 1 : 0;
 	case VIBRATION: return cfg.haptics;
 	case SIZE: return cfg.standard;
+	case BOTTOM_ROW: return cfg.desktop;
 	case WITH_STEAM: return cfg.with_steam == OURS_ONLY ? 2 : cfg.with_steam;
 	default: return 0;
 	}
@@ -779,6 +794,7 @@ static void setting_set(enum setting s, int n)
 	case REST: cfg.rest = rest[n]; break;
 	case VIBRATION: cfg.haptics = n; break;
 	case SIZE: cfg.standard = n; break;
+	case BOTTOM_ROW: cfg.desktop = n; break;
 	case WITH_STEAM: cfg.with_steam = atoi(settings[s].value[n]); break;
 	default: break;
 	}
@@ -816,6 +832,8 @@ static void slot_clear(struct slot *s)
 /* Has a second meaning when held, so the first one waits for the release. */
 static bool holds(const struct key *k)
 {
+	if (k->type == GLOBE && cfg.desktop)
+		return true;
 	return !fn && !is_mod(k) && (k->type == CHAR || k->type == TAB || (mod_of(k) >= 0 && !(k->type == PASTE && shift)));
 }
 
@@ -835,6 +853,13 @@ static void slot_commit(struct slot *s)
 			tap(k->code, v->shift, v->altgr);
 		}
 		end_oneshots();
+	} else if (k && k->type == GLOBE && s->nvar) {
+		if (s->sel) {
+			hide();
+			settings_open();
+		} else {
+			run("exec plasma-emojier");
+		}
 	} else if (k && s->mod) {
 		mods[s->mod - 1] &= 3; /* used while held: off, otherwise still on for the next key */
 		mods_sync();
@@ -869,6 +894,16 @@ static void slot_down(struct slot *s, struct key *k)
 		return;
 	}
 	s->down = k;
+	if (k->type == MODIFIER) { /* like Shift: for the next key, locked, off; or for as long as it is held */
+		int m = mod_of(k);
+		mods[m] = cycle(mods[m]);
+		if (mods[m])
+			mods[m] |= 4;
+		s->mod = 1 + m;
+		s->typed = true;
+		mods_sync();
+		return;
+	}
 	/* With Ctrl, Alt or Super a letter is a command: typed at once, so that it does not
 	 * matter which is let go first, and without accents. */
 	if (holds(k) && !(any_mod() && (k->type == CHAR || k->type == TAB))) {
@@ -913,6 +948,15 @@ static void slot_due(struct slot *s)
 		dirty = true;
 		return;
 	}
+	if (k->type == GLOBE && cfg.desktop) { /* emoji right above it, and the settings beside that */
+		s->nvar = 2;
+		s->sel = 0;
+		s->ext_w = k->width;
+		s->ext_x = k->x;
+		s->ext_y = k->y + 1 - CAP_H;
+		dirty = true;
+		return;
+	}
 	if (mod_of(k) >= 0) {
 		s->mod = 1 + mod_of(k);
 		mods[s->mod - 1] = 1 | 4;
@@ -934,6 +978,7 @@ static void slot_due(struct slot *s)
 		}
 	s->sel = right ? 0 : s->nvar - 1;
 	double w = s->nvar * EXT_W;
+	s->ext_w = EXT_W;
 	s->ext_x = right ? k->x + 2 : k->x + k->width - 1 - w;
 	s->ext_x = fmax(0, fmin(s->ext_x, panel_w - w));
 	s->ext_y = k->row ? k->y + 1 - CAP_H : k->y + 1 + CAP_H;
@@ -949,11 +994,11 @@ static void slot_move(struct slot *s, double x, double y)
 	bool pad = id == S_LEFT || id == S_RIGHT;
 	if (s->nvar) {
 		int sel;
-		if (pad) { /* the whole trackpad steers within the popup */
+		if (pad && s->down->type != GLOBE) { /* the whole trackpad steers within the popup */
 			double lo = id == S_LEFT ? 0 : panel_w * .45;
 			sel = (x - lo) / (panel_w * .55) * s->nvar;
 		} else {
-			sel = floor((x - s->ext_x) / EXT_W);
+			sel = floor((x - s->ext_x) / s->ext_w);
 		}
 		sel = sel < 0 ? 0 : sel >= s->nvar ? s->nvar - 1 : sel;
 		if (sel != s->sel && pad && cfg.haptics && buzzer() >= 0)
@@ -1788,6 +1833,28 @@ static void icon_emoji(cairo_t *c, double cx, double cy)
 	cairo_stroke(c);
 }
 
+/* What holding the globe of the desktop row offers. */
+static void icon_choice(cairo_t *c, int n, double cx, double cy, double scale)
+{
+	cairo_save(c);
+	cairo_translate(c, cx, cy);
+	cairo_scale(c, scale, scale);
+	if (!n) {
+		icon_emoji(c, 0, 0);
+	} else { /* a cogwheel */
+		cairo_set_line_width(c, 3.4);
+		for (int i = 0; i < 8; i++) {
+			cairo_move_to(c, 6 * cos(i * M_PI / 4), 6 * sin(i * M_PI / 4));
+			cairo_line_to(c, 10 * cos(i * M_PI / 4), 10 * sin(i * M_PI / 4));
+		}
+		cairo_stroke(c);
+		cairo_set_line_width(c, 3.6);
+		cairo_arc(c, 0, 0, 5.4, 0, 2 * M_PI);
+		cairo_stroke(c);
+	}
+	cairo_restore(c);
+}
+
 static void icon_globe(cairo_t *c, double cx, double cy)
 {
 	cairo_set_line_width(c, 1.6);
@@ -1886,7 +1953,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
 	double z = 1 / zoom(); /* our small hints stay small, to leave Steam's labels their room */
 	double hint = y + h - 8 * z, hint_w = w - 4 * z;
-	if (back && cfg.grips && pad_kind == KIND_DECK && !(k->type == PASTE && (fn || shift))) {
+	if (back && cfg.grips && pad_kind == KIND_DECK && !(k->type == PASTE && is_fn())) {
 		color(c, tog || hot ? fg : glyph, 1);
 		rounded(c, x + w - 18 * z, hint - 5.5 * z, 15 * z, 11 * z, 3 * z);
 		cairo_fill(c);
@@ -1899,7 +1966,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		text(c, esc ? "Esc" : mod_name[m], 12, weight, x, w, .5, cy);
 		return;
 	}
-	if ((m >= 0 && !(k->type == PASTE && (fn || shift))) || (k->type == TAB && !fn)) { /* when held */
+	if ((m >= 0 && !(k->type == PASTE && is_fn())) || (k->type == TAB && !fn)) { /* when held */
 		color(c, fg, look.faint);
 		text(c, m >= 0 ? mod_name[m] : "Esc", 9 * z, weight, x, hint_w, 1, hint);
 		color(c, fg, 1);
@@ -1968,14 +2035,16 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		text(c, "AltGr", 12, weight, x, w, .5, cy);
 		break;
 	case PASTE:
-		text(c, fn || shift ? "Fn" : "Paste", 12, weight, x, w, .5, fn || shift ? cy : cy + 5);
+		text(c, is_fn() ? "Fn" : "Paste", 12, weight, x, w, .5, fn || shift ? cy : cy + 5);
 		if (!fn && !shift) {
 			color(c, fg, look.faint);
-			text(c, "Fn", 11, weight, x, w, .5, y + 8);
+			text(c, cfg.desktop ? "Paste" : "Fn", 11, weight, x, w, .5, y + 8);
 		}
 		break;
 	case EMOJI:
 		icon_emoji(c, cx, cy);
+		break;
+	case MODIFIER: /* drawn above */
 		break;
 	case GLOBE:
 		if (shift) {
@@ -1984,10 +2053,15 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		}
 		icon_globe(c, cx, cy);
 		color(c, fg, look.faint);
+		if (cfg.desktop) {
+			icon_choice(c, 0, x + w - 21 * z, hint, .55 * z);
+			icon_choice(c, 1, x + w - 8 * z, hint, .55 * z);
+			break;
+		}
 		text(c, "Settings", 9 * z, weight, x, w, .5, y + 6);
 		break;
 	case ARROW_LEFT: case ARROW_RIGHT: {
-		if (fn) {
+		if (fn && k->type == ARROW_RIGHT) {
 			text(c, "Menu", 12, weight, x, w, .5, cy);
 			break;
 		}
@@ -2098,13 +2172,17 @@ static void draw(cairo_t *c)
 
 	for (int i = 0; i < NSLOTS; i++) {
 		struct slot *s = &slots[i];
-		look = looks[s->ext_x + s->nvar * EXT_W / 2. > panel_w / 2];
+		look = looks[s->ext_x + s->nvar * s->ext_w / 2. > panel_w / 2];
 		for (int v = 0; v < s->nvar; v++) {
 			bool sel = v == s->sel;
 			color(c, sel ? look.hot : COL_ACCENT, 1);
-			cairo_rectangle(c, s->ext_x + v * EXT_W, s->ext_y, EXT_W, CAP_H);
+			cairo_rectangle(c, s->ext_x + v * s->ext_w, s->ext_y, s->ext_w, CAP_H);
 			cairo_fill(c);
 			color(c, sel ? COL_KEY : look.on_accent, 1);
+			if (s->down && s->down->type == GLOBE) {
+				icon_choice(c, v, s->ext_x + (v + .5) * s->ext_w, s->ext_y + CAP_H / 2., 1);
+				continue;
+			}
 			text(c, s->var[v].text, 18, PANGO_WEIGHT_NORMAL, s->ext_x + v * EXT_W, EXT_W,
 			     .5, s->ext_y + CAP_H / 2.);
 		}
@@ -3257,6 +3335,8 @@ static void load_config(void)
 			cfg.grips = atoi(val);
 		else if (!strcmp(name, "size"))
 			cfg.standard = !strcmp(val, "standard");
+		else if (!strcmp(name, "bottom_row"))
+			cfg.desktop = !strcmp(val, "desktop");
 		else if (!strcmp(name, "custom_1") || !strcmp(name, "custom_2")) {
 			int i = name[7] - '1';
 			if (colors_read(val, &custom[i]))

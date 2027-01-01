@@ -4,6 +4,8 @@
 position = bottom
 # compact, or standard: as large as Steam's keyboard on the Deck
 size = compact
+# the bottom row: steam, or desktop with real Ctrl, Super and Alt keys
+bottom_row = steam
 # the colors of the keys each hand reaches: steam, system (KDE's colors), black, abyss, ember, catppuccin,
 # solarized, gruvbox, dracula, everforest, custom_1 or custom_2. Make the custom ones in the
 # window of the AppImage.

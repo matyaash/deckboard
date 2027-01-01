@@ -100,9 +100,21 @@ Ctrl, Alt and Super work like the Shift key: on for the next key, pressed again 
 down, for Alt+Tab or Ctrl+click), once more they are off. They add up. Or hold one and press another key. A key pressed with a modifier that
 is on for one key does not repeat when held; with the modifier locked or held it does.
 
+### The desktop row
+
+With **Bottom row: Desktop** in the settings, the bottom row has real **Ctrl**, **Super** and **Alt** keys in place
+of the smiley and the long presses. They work as described above, and count for as long as you hold them, too.
+
+- **Globe:** tap it for the next language. Hold it, and let go for emoji, or slide right to the cogwheel for the settings.
+- **Fn** opens the Fn layer with a plain press, and **Shift + Fn** pastes: the other way round than in Steam's row.
+
+![The desktop row](images/desktop-row.png)
+
+### The Fn layer
+
 **Shift + Paste** opens the Fn layer: Esc and F1 to F12 in the number row, Print Screen, Insert, Delete, Home,
 End, Page Up, Page Down and the four arrows on the letters, and Ctrl, Alt, Super and Menu in the bottom row
-with a normal press. It stays until you press Fn again.
+with a normal press (the desktop row has the first three anyway). It stays until you press Fn again.
 
 ![The Fn layer](images/fn-layer.png)
 

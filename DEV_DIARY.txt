@@ -1377,3 +1377,20 @@ DECISIONS
 - Tests: one test starts a pretend Steam game, and Thumbdeck looks for those on the whole
   computer. So a test running at the same time saw its keyboard close now and then. Each test
   now has its own name for the game.
+
+
+2027-01-01  For 0.20.0: a desktop bottom row, and text at screen scales
+-----------------------------------------------------------------------
+The user asked for a real modifier row before 0.20.0, as an option. "Bottom row: Like Steam" stays
+the default. "Desktop" has Ctrl, Super, Alt and the globe at the left, a shorter space bar, and Fn
+and Paste swapped (press = Fn, Shift = Paste). These modifiers act when pressed, without a long
+press: on for the next key, locked, off, or for as long as they are held.
+  - Holding the globe offers emoji (right above it, so hold and let go is enough) and the settings
+    (slide right). Shift + globe still opens the settings in both rows.
+  - Both rows are in one key table; shown() leaves out the keys of the other one.
+Both tabs of the window have the same preview now. The note about Steam lies over its top half
+instead of shrinking it, so that the keyboard does not move when changing tabs.
+Found by the user on CachyOS: text fell out of its box. Pango's line spacing factor gives about
+twice the distance when drawing at a scale such as 1.7 (42 instead of 24 units at 14 px). The Deck
+has scale 1, and so had all our tests. para() now places each line itself. Worth remembering: look
+at the window at a fractional scale as well (tests/run.py does now).

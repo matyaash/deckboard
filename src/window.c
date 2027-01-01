@@ -53,6 +53,7 @@ static enum page after_work;
 
 static const char *const explain[NSETTINGS] = {
 	[REST] = "Gamepads: for this long after you let go of a stick, its trigger still types. Then it is Shift or Enter again.",
+	[BOTTOM_ROW] = "Desktop: real Ctrl, Super and Alt keys, and Fn in place of Paste. Hold the globe for emoji or settings.",
 	[WITH_STEAM] = "Which keyboard opens while Steam runs. In games started by Steam it is always Steam's.",
 };
 
@@ -65,16 +66,18 @@ static double para(cairo_t *c, const char *s, double px, double x, double y, dou
 	pango_layout_set_font_description(pl, d);
 	pango_font_description_free(d);
 	pango_layout_set_width(pl, w * PANGO_SCALE);
-	pango_layout_set_line_spacing(pl, 1.25);
 	pango_layout_set_text(pl, s, -1);
-	int tw, th;
-	pango_layout_get_pixel_size(pl, &tw, &th);
+	/* The distance between lines is ours: what fonts ask for differs up to twofold. */
+	int n = pango_layout_get_line_count(pl);
+	double step = round(px * 1.65);
 	color(c, COL_TEXT, alpha);
-	cairo_move_to(c, x, y);
-	pango_cairo_show_layout(c, pl);
+	for (int i = 0; i < n; i++) {
+		cairo_move_to(c, x, y + round(px * 1.1) + i * step);
+		pango_cairo_show_layout_line(c, pango_layout_get_line_readonly(pl, i));
+	}
 	cairo_new_path(c);
 	g_object_unref(pl);
-	return th;
+	return n * step;
 }
 
 static bool widget(double x, double y, double w, double h, int act)
@@ -298,9 +301,10 @@ static void choices_end(cairo_t *c, bool more)
 
 static void draw_settings(cairo_t *c)
 {
-	static const enum setting order[] = {SIZE, VIBRATION, REST, WITH_STEAM};
+	static const enum setting order[] = {SIZE, VIBRATION, BOTTOM_ROW, REST, WITH_STEAM};
 	heading(c, "Make it yours");
 	tabs(c);
+	preview(c, 62, 256); /* as on the other page */
 	int steam = setting_now(WITH_STEAM);
 	if (for_steam || steam) { /* what to expect next to Steam */
 		static const char *const note[][2] = {
@@ -316,26 +320,26 @@ static void draw_settings(cairo_t *c)
 			 "The game keeps its controls, and STEAM + X opens Steam's own keyboard. Thumbdeck is back after the game."},
 		};
 		int n = for_steam && steam_game ? 3 : steam;
+		color(c, COL_PANEL, 1); /* over the top of the preview; the bottom row stays in view */
+		cairo_rectangle(c, EDGE, 62, INNER, 98);
+		cairo_fill(c);
 		card(c, EDGE, 62, INNER, 94, note[n][0], note[n][1]);
 		color(c, COL_ACCENT, 1);
 		cairo_rectangle(c, EDGE, 68, 4, 82);
 		cairo_fill(c);
-		rounded(c, EDGE - 10, 518, INNER + 20, 63, 6); /* the row it is about */
+		rounded(c, EDGE - 10, 518.5, INNER + 20, 63, 6); /* the row it is about */
 		cairo_set_line_width(c, 2);
 		cairo_stroke(c);
-		preview(c, 160, 170);
-	} else {
-		preview(c, 62, 268);
 	}
 	for (int r = 0; r < (int)(sizeof order / sizeof *order); r++) {
 		enum setting s = order[r];
-		double y = 361 + r * 60, x = EDGE + 250;
+		double y = r < 2 ? 332 + r * 39 : 427 + (r - 2) * 56, x = EDGE + 250;
 		int n = 0;
 		while (settings[s].choice[n])
 			n++;
 		color(c, COL_TEXT, .7);
 		if (explain[s]) /* the others speak for themselves */
-			text(c, explain[s], 12.5, PANGO_WEIGHT_NORMAL, x, WIN_W - EDGE - x, 0, y - 11);
+			text(c, explain[s], 12.5, PANGO_WEIGHT_NORMAL, x, WIN_W - EDGE - x, 0, y - 12);
 		color(c, COL_TEXT, 1);
 		text(c, settings[s].title, 15, PANGO_WEIGHT_NORMAL, EDGE, 250, 0, y + 16);
 		double w = (WIN_W - EDGE - x + 3) / n;
