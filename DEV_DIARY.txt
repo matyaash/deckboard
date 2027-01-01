@@ -1089,3 +1089,11 @@ DECISIONS
 - A theme is one line in the settings file: custom_1 = six colors. The same text is what
   "Copy theme" copies, so it can be sent to someone.
 - On the keyboard, custom themes that nobody made are skipped.
+
+
+2027-01-01  v0.16.1  The theme page in three rows
+-------------------------------------------------
+- From the user: each row means something. On top, which hand and the two custom themes;
+  then Steam, System and Deckboard's own; at the bottom the palettes of others.
+- "Left hand, Both hands, Right hand", with both in the middle, as on the keyboard itself.
+  With "Both hands" first, it was hard to see that the other two are its halves.

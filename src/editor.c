@@ -206,16 +206,6 @@ static void editor_act(int a)
 
 /* ---------- drawing ---------- */
 
-static void segment(cairo_t *c, const char *s, double x, double y, double w, double h, int act, bool on)
-{
-	bool hot = widget(x, y, w, h, act);
-	color(c, on ? COL_ACCENT : hot ? look.hover : COL_KEY, 1);
-	cairo_rectangle(c, x, y, w, h);
-	cairo_fill(c);
-	color(c, on ? look.on_accent : COL_TEXT, 1);
-	text(c, s, 14, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, w, .5, y + h / 2);
-}
-
 static void arrow(cairo_t *c, double x, double y, int act, bool right)
 {
 	bool hot = widget(x, y, 30, 30, act);

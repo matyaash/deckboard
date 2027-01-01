@@ -86,6 +86,17 @@ static void button_at(cairo_t *c, const char *s, double x, double y, double w, i
 	text(c, s, 15, main ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, w, .5, y + 19);
 }
 
+/* One of a few choices side by side. */
+static void segment(cairo_t *c, const char *s, double x, double y, double w, double h, int act, bool on)
+{
+	bool hot = widget(x, y, w, h, act);
+	color(c, on ? COL_ACCENT : hot ? look.hover : COL_KEY, 1);
+	cairo_rectangle(c, x, y, w, h);
+	cairo_fill(c);
+	color(c, on ? look.on_accent : COL_TEXT, 1);
+	text(c, s, 14, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, w, .5, y + h / 2);
+}
+
 static double preview_x, preview_y; /* the pointer, on the keyboard in the preview */
 /* The bottom half of a desktop with the keyboard on it, drawn as the keyboard draws itself. */
 static void preview(cairo_t *c, double y, double h)
@@ -192,59 +203,71 @@ static void tiny(cairo_t *c, struct colors t, double x, double y, double w, doub
 
 static int hand; /* whose theme a card sets: 0 both, 1 left, 2 right */
 static struct colors system_now; /* read once per visit, not with every frame */
+/* The frame of a theme's card. */
+static void theme_card(cairo_t *c, int i, double x, double y, double w, double h, int act)
+{
+	bool l = cfg.theme[0] == i, r = cfg.theme[1] == i, on = (l && hand != 2) || (r && hand != 1);
+	color(c, widget(x, y, w, h, act) ? look.hover : COL_KEY, 1);
+	rounded(c, x + 1, y + 1, w - 2, h - 2, 6);
+	cairo_fill_preserve(c);
+	color(c, on ? COL_ACCENT : look.hover, 1);
+	cairo_set_line_width(c, on ? 2.5 : 1);
+	cairo_stroke(c);
+}
+
+/* Which hand has it, if they differ. */
+static void theme_hand(cairo_t *c, int i, double right, double cy)
+{
+	if (cfg.theme[0] == cfg.theme[1] || (cfg.theme[0] != i && cfg.theme[1] != i))
+		return;
+	color(c, COL_ACCENT, 1);
+	text(c, cfg.theme[0] == i ? "Left" : "Right", 12, PANGO_WEIGHT_BOLD, right - 50, 50, 1, cy);
+}
+
+/* From the top: for which hand, and one's own; Steam's look and Deckboard's; the palettes of others. */
 static void draw_themes(cairo_t *c)
 {
+	enum { ACROSS = 5, GAP = 8, TOP = 326, TOP_H = 54, H = 92 };
+	static const struct { const char *s; int hand; } hands[] = {{"Left hand", 1}, {"Both hands", 0}, {"Right hand", 2}};
+	double w = (INNER - (ACROSS - 1) * GAP) / (double)ACROSS;
 	heading(c, "Make it yours");
 	tabs(c);
 	preview(c, 62, 256);
-	static const char *const hands[] = {"Both hands", "Left hand", "Right hand"};
 	color(c, COL_TEXT, .75);
-	text(c, "Theme for", 14, PANGO_WEIGHT_NORMAL, EDGE, 90, 0, 342);
-	for (int i = 0; i < 3; i++) {
-		double x = EDGE + 90 + i * 124;
-		bool on = hand == i, hot = widget(x, 327, 121, 30, HAND + i);
-		color(c, on ? COL_ACCENT : hot ? look.hover : COL_KEY, 1);
-		cairo_rectangle(c, x, 327, 121, 30);
-		cairo_fill(c);
-		color(c, on ? look.on_accent : COL_TEXT, 1);
-		text(c, hands[i], 14, on ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL, x, 121, .5, 342);
-	}
-	enum { ACROSS = 6, GAP = 8 };
-	double w = (INNER - (ACROSS - 1) * GAP) / (double)ACROSS, h = 101;
-	bool two = cfg.theme[0] != cfg.theme[1];
-	for (int i = 0; i < NTHEMES; i++) {
-		double x = EDGE + i % ACROSS * (w + GAP), y = 366 + i / ACROSS * (h + 8);
-		bool l = cfg.theme[0] == i, r = cfg.theme[1] == i, on = (l && hand != 2) || (r && hand != 1);
-		int own = i - CUSTOM_LOOK;
-		bool made = own >= 0 && custom_made[own], edit = made && widget(x + w - 56, y + 76, 50, 22, EDIT + own);
-		bool hot = widget(x, y, w, h, own >= 0 && !made ? EDIT + own : CARD + i);
-		color(c, hot ? look.hover : COL_KEY, 1);
-		rounded(c, x + 1, y + 1, w - 2, h - 2, 6);
-		cairo_fill_preserve(c);
-		color(c, on ? COL_ACCENT : look.hover, 1);
-		cairo_set_line_width(c, on ? 2.5 : 1);
-		cairo_stroke(c);
-		if (own < 0 || made) {
-			tiny(c, i == SYSTEM_LOOK ? system_now : theme_colors(i), x + 9, y + 9, w - 18, 48);
-		} else {
-			color(c, COL_TEXT, .6);
-			text(c, "+", 34, PANGO_WEIGHT_NORMAL, x, w, .5, y + 33);
-		}
-		color(c, COL_TEXT, 1);
-		text(c, themes[i].title, 14, PANGO_WEIGHT_BOLD, x + 10, w - 20, 0, y + 70);
-		if (two && (l || r)) {
-			color(c, COL_ACCENT, 1);
-			text(c, l ? "Left" : "Right", 12, PANGO_WEIGHT_BOLD, x + 10, w - 20, 1, y + 70);
-		}
-		color(c, COL_TEXT, .75);
-		text(c, made ? "Your own" : themes[i].about, 11.5, PANGO_WEIGHT_NORMAL, x + 10, w - 20, 0, y + 87);
+	text(c, "Theme for", 14, PANGO_WEIGHT_NORMAL, EDGE, 90, 0, TOP + TOP_H / 2.);
+	for (int i = 0; i < 3; i++)
+		segment(c, hands[i].s, EDGE + 82 + i * 154, TOP + 8, 152, TOP_H - 16, HAND + hands[i].hand, hand == hands[i].hand);
+
+	for (int i = 0; i < NCUSTOM; i++) {
+		double x = EDGE + (ACROSS - NCUSTOM + i) * (w + GAP), y = TOP, tx = x + 84;
+		bool made = custom_made[i], edit = made && widget(tx - 4, y + 27, 54, 24, EDIT + i);
+		theme_card(c, CUSTOM_LOOK + i, x, y, w, TOP_H, made ? CARD + CUSTOM_LOOK + i : EDIT + i);
 		if (made) {
+			tiny(c, custom[i], x + 8, y + 8, 68, TOP_H - 16);
 			color(c, edit ? COL_ACCENT : look.hover, 1);
-			rounded(c, x + w - 56, y + 77, 48, 19, 4);
+			rounded(c, tx, y + 29, 46, 19, 4);
 			cairo_fill(c);
 			color(c, edit ? look.on_accent : COL_TEXT, 1);
-			text(c, "Edit", 12, PANGO_WEIGHT_NORMAL, x + w - 56, 48, .5, y + 86.5);
+			text(c, "Edit", 12, PANGO_WEIGHT_NORMAL, tx, 46, .5, y + 38.5);
+			theme_hand(c, CUSTOM_LOOK + i, x + w - 10, y + 38.5);
+		} else {
+			color(c, COL_TEXT, .6);
+			text(c, "+", 32, PANGO_WEIGHT_NORMAL, x + 8, 68, .5, y + TOP_H / 2.);
+			color(c, COL_TEXT, .75);
+			text(c, themes[CUSTOM_LOOK + i].about, 11.5, PANGO_WEIGHT_NORMAL, tx, w, 0, y + 37);
 		}
+		color(c, COL_TEXT, 1);
+		text(c, themes[CUSTOM_LOOK + i].title, 14, PANGO_WEIGHT_BOLD, tx, w, 0, y + 18);
+	}
+	for (int i = 0; i < CUSTOM_LOOK; i++) {
+		double x = EDGE + i % ACROSS * (w + GAP), y = TOP + TOP_H + GAP + i / ACROSS * (H + GAP);
+		theme_card(c, i, x, y, w, H, CARD + i);
+		tiny(c, i == SYSTEM_LOOK ? system_now : themes[i].c, x + 9, y + 8, w - 18, 43);
+		color(c, COL_TEXT, 1);
+		text(c, themes[i].title, 14, PANGO_WEIGHT_BOLD, x + 10, w - 20, 0, y + 63);
+		theme_hand(c, i, x + w - 10, y + 63);
+		color(c, COL_TEXT, .75);
+		text(c, themes[i].about, 11.5, PANGO_WEIGHT_NORMAL, x + 10, w - 20, 0, y + 80);
 	}
 }
 
