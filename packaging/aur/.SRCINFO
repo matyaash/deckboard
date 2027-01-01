@@ -1,6 +1,6 @@
 pkgbase = thumbdeck-keyboard
 	pkgdesc = On-screen keyboard for KDE Plasma, typed on with both thumbs: Steam Deck trackpads or gamepad sticks. No Steam needed
-	pkgver = 0.18.4
+	pkgver = 0.18.5
 	pkgrel = 1
 	url = https://github.com/matyaash/thumbdeck-keyboard
 	install = thumbdeck-keyboard.install
@@ -19,7 +19,7 @@ pkgbase = thumbdeck-keyboard
 	optdepends = kwin: opens it for text fields, when picked as virtual keyboard
 	optdepends = plasma-desktop: emoji picker on the smiley key
 	optdepends = plasma-keyboard: longer lists of accents when a key is held
-	source = thumbdeck-keyboard-0.18.4.tar.gz::https://github.com/matyaash/thumbdeck-keyboard/archive/refs/tags/v0.18.4.tar.gz
-	sha256sums = 00559af10022d4c39735aa3e75bd835a5ad738441d652e41ae42fa3e051eda3a
+	source = thumbdeck-keyboard-0.18.5.tar.gz::https://github.com/matyaash/thumbdeck-keyboard/archive/refs/tags/v0.18.5.tar.gz
+	sha256sums = ab131ed0f855aeef3549d1860056df907ec0b56cc7b91eb12951bcf725066e1a
 
 pkgname = thumbdeck-keyboard
