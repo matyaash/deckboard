@@ -125,7 +125,7 @@ try:
             r = subprocess.run([DIST + "/setup.sh"], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
             check("upgrading while picked goes straight to the new one", until(lambda: pid() not in (0, old) and parent(pid()) == kwin.pid
                   and os.path.realpath(f"/proc/{pid()}/exe").endswith(open(DIST + "/VERSION").read().strip() + "/thumbdeck")))
-            import glob; icon = P(".local/share/thumbdeck/current/thumbdeck.svg").encode("utf-16-be")
+            icon = P(".local/share/thumbdeck/current/thumbdeck.svg").encode("utf-16-be")
             check("KDE's list of apps has the new icon", any(icon in open(f, "rb").read() for f in glob.glob(P(".cache/ksycoca6*"))))
             check("nothing of the older one still runs", os.path.exists(f"/proc/{old}") and open(f"/proc/{old}/stat").read().rsplit(")", 1)[1].split()[0] != "Z", False)
             check("and the one picked is ours", open(P(".config/kwinrc")).read().count("/thumbdeck-virtual-keyboard.desktop"), 1)
@@ -337,11 +337,14 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
         conf = P(".config/thumbdeck/config"); before = open(conf).read()
         open(conf, "w").write(re.sub(r"(?m)^with_steam.*$", "", before) + "\nwith_steam = 3\n"); os.kill(pid(), signal.SIGHUP); time.sleep(.8)
         if drawn(): tap("B"); time.sleep(.6)
+        def comes():
+            s = steam_opens(); open(P("skb"), "w").write(str(s.pid)); return s
+        title = "Steam Input On-screen Keyboard"; subprocess.run(["pkill", "-KILL", "-P", str(pid())]); n = len(told()) # as after the login: nobody has told Steam anything yet
+        pad(["STEAM"]); pad(["X"]); pad((), ["X"]); skb = comes(); time.sleep(1.2); check("the very first STEAM+X: no new layout while STEAM is held", (drawn(), skb.poll() is not None, told()[n:]), (True, True, ["keyboard"]))
+        pad((), ["STEAM"]); time.sleep(.4); tap("B"); time.sleep(.6); check("only then", told()[n:], ["keyboard", "769", "413080", "0"])
         n = len(told()); keys(); chord(); time.sleep(.5); check("Thumbdeck only: STEAM+X opens ours and Steam is told", (drawn(), told()[n:]), (True, ["769"]))
         tap("A"); tap("A"); check("the buttons type", keys(), [34]); shot("kde-steam-all")
         tap("B"); time.sleep(.6); check("B closes it and Steam gets its own back", (drawn(), told()[n:]), (False, ["769", "413080", "0"]))
-        def comes():
-            s = steam_opens(); open(P("skb"), "w").write(str(s.pid)); return s
         seen = lambda: shot("kde-now").getpixel((640, 455)) == (0x11, 0x22, 0x33)
         title = "Steam Input On-screen Keyboard"; n = len(told()); skb = comes(); check("X alone, Steam's keyboard comes: ours opens instead", until(drawn)); flashed = seen()
         check("Steam's is closed, and then told", (until(lambda: skb.poll() is not None), until(lambda: told()[n:] == ["keyboard", "769"])), (True, True)); print("     Steam's could be seen meanwhile:", flashed)
@@ -430,6 +433,16 @@ Window { visible: true; visibility: Window.Maximized; color: "#3a6ea5"; onHeight
     touch(1000, 400); touch(300, 130); time.sleep(.4); shot("kde-standard"); check("standard size picked there: windows make the room it needs", (drawn(), height()), (True, low - 120))
     chord(); open(P(".config/thumbdeck/config"), "a").close(); subprocess.run(["sed", "-i", "s/^size = .*/size = compact/", P(".config/thumbdeck/config")]); subprocess.run(["kill", "-HUP", str(pid())]); time.sleep(.3)
     touch(1000, 400); touch(300, 130); time.sleep(.4); check("and compact again", (drawn(), height()), (True, low))
+    row = lambda name: (subprocess.run(["sed", "-i", f"s/^bottom_row = .*/bottom_row = {name}/", P(".config/thumbdeck/config")]), os.kill(pid(), signal.SIGHUP), time.sleep(.3), touch(1000, 400), touch(300, 130), time.sleep(.4))
+    def still_down(): # pressed and not let go
+        raw = open(P("keys"), "rb").read(); last = {}
+        for i in range(0, len(raw), 24):
+            _, _, t, c, v = struct.unpack("<qqHHi", raw[i:i + 24])
+            if t == 1: last[c] = v
+        return [c for c in last if last[c]]
+    row("desktop"); ev("td 50 775", "tu", "td 50 775", "tc"); time.sleep(.3); check("desktop row: KDE takes the finger over while it locks Ctrl, and Ctrl is not left held down", still_down(), [])
+    ev("td 50 775", "tu", "td 50 775", "tu"); time.sleep(.2); check("tapped twice it really is", still_down(), [29])
+    ev("td 50 775", "tc"); time.sleep(.3); check("and a finger taken over then lets it go", still_down(), []); row("steam"); keys()
     tap("MENU"); time.sleep(.3); check("the menu button moves it to the top", (top(), drawn()), (True, False))
     full = height(); check("windows get their space back", full - low, 239)
     tap("A"); tap("A"); check("it types at the top", keys(), [34])

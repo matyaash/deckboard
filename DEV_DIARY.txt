@@ -263,3 +263,25 @@ NEW ENTRIES (newest at the bottom)
 - User's idea: V1 had grown to 1,400 lines, much of it replaced or finished. V2 keeps what is
   true and why, and mentions dead ends briefly, so that they are not repeated.
 - V1 is unchanged, in docs/DEV_DIARY_V1.txt.
+
+
+2027-01-02  v0.20.1  Seven small bugs from a second code review
+---------------------------------------------------------------
+- The user had v0.20.0 reviewed in a second session, also for leftovers of removed features. The
+  patches were read and tested again here. Each fix has a test that fails on 0.20.0.
+- Desktop row: Ctrl, Super or Alt that was on, and then held while typing, stayed locked when let
+  go. Now they work like Shift: used while held, they are off afterwards.
+- Ctrl or Shift on for one key, and then the X button held: it went on deleting without the
+  modifier. Fixed for the keys in 0.18.5, but forgotten for the button.
+- Desktop row: when KDE takes a finger over in the middle of a press, as for a swipe from the edge,
+  a locked Ctrl stayed held down although it was shown as off.
+- Thumbdeck only: at the first STEAM + X after each start, Steam was told to change its layout
+  while STEAM was held, which can open Steam's window.
+- Settings saved while Steam runs: an invisible surface stayed over the whole screen until the
+  keyboard was opened and closed again. A leftover of the settings page on the keyboard.
+- The music program REAPER has the same process name as the program Steam starts games with. Now
+  the command line must say "SteamLaunch" too.
+- A settings file from before 0.20.0 kept comments that are wrong now. setup.sh puts that right.
+- The introduction explains the desktop row when that is on, and the explanations in the settings
+  are closer to their own row.
+- Cleaned up: outdated comments, unused names, the picture of the old settings page (the user).

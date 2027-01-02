@@ -1,5 +1,5 @@
-/* Thumbdeck: a standalone on-screen keyboard for the Steam Deck's desktop,
- * for use while Steam is not running. */
+/* Thumbdeck: an on-screen keyboard for KDE, typed on with the Steam Deck's trackpads or a
+ * gamepad's sticks. It needs no Steam, and can take the place of Steam's keyboard. */
 #define _GNU_SOURCE
 #include "accents.h"
 #include "deck.h"
@@ -68,7 +68,7 @@ static struct {
 	int standard;		/* as large as Steam's, else compact */
 	int desktop;		/* the bottom row: with Ctrl, Super and Alt, else as in Steam */
 	int theme[2];		/* of what the left and the right hand reach, in themes[] */
-} cfg = {1.0, 2, 1, 1, 1, 0, 0, 0, 1, 2000, 0, 0, {STEAM_LOOK, STEAM_LOOK}}; /* with_steam is off: this is a keyboard for when Steam is not there */
+} cfg = {1.0, 2, 1, 1, 1, 0, 0, STEAM_ONLY, 1, 2000, 0, 0, {STEAM_LOOK, STEAM_LOOK}};
 
 /* ---------- keys ---------- */
 enum type { CHAR, TAB, CAPS, SHIFT_L, SHIFT_R, BACKSPACE, ENTER, SPACE, ALTGR,
@@ -92,9 +92,9 @@ static struct key keys[] = {
 	C(KEY_K), C(KEY_L), C(KEY_SEMICOLON), C(KEY_APOSTROPHE), {ENTER, KEY_ENTER, 11.7},
 	{SHIFT_L, 0, 14}, C(KEY_102ND), C(KEY_Z), C(KEY_X), C(KEY_C), C(KEY_V), C(KEY_B), C(KEY_N), C(KEY_M),
 	C(KEY_COMMA), C(KEY_DOT), C(KEY_SLASH), C(KEY_RO), {SHIFT_R, 0, 14},
-	{EMOJI, 0, 8.2}, {MODIFIER, KEY_LEFTCTRL, 8}, {MODIFIER, KEY_LEFTMETA, 9.4}, {MODIFIER, KEY_LEFTALT, 7.4}, {GLOBE, 0, 8.2}, {SPACE, KEY_SPACE}, {ALTGR, 0, 8.2},
-	{ARROW_LEFT, KEY_LEFT, 8.2}, {ARROW_RIGHT, KEY_RIGHT, 8.2}, {PASTE, 0, 8.2},
-	{CLOSE, 0, 8.2},
+	{EMOJI, 0, 8.2}, {MODIFIER, KEY_LEFTCTRL, 8}, {MODIFIER, KEY_LEFTMETA, 9.4}, {MODIFIER, KEY_LEFTALT, 7.4},
+	{GLOBE, 0, 8.2}, {SPACE, KEY_SPACE}, {ALTGR, 0, 8.2}, {ARROW_LEFT, KEY_LEFT, 8.2}, {ARROW_RIGHT, KEY_RIGHT, 8.2},
+	{PASTE, 0, 8.2}, {CLOSE, 0, 8.2},
 };
 enum { NKEYS = sizeof keys / sizeof *keys };
 static const int row_start[ROWS + 1] = {0, 14, 28, 41, 55, NKEYS};
@@ -125,6 +125,7 @@ static const int mod_code[NMODS] = {KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA};
 static const char *const mod_name[NMODS] = {"Ctrl", "Alt", "Super"};
 static int mods[NMODS];
 static bool mod_grip[NMODS], mod_pulse[NMODS], mod_sent[NMODS], esc_grip;
+static bool mod_used[NMODS];	/* while it was held, so letting go ends it */
 static bool fn;			/* the layer with the keys Steam's keyboard lacks */
 
 /* ---------- input sources ---------- */
@@ -448,8 +449,12 @@ static const char *layout_name(void)
 
 static bool shown(const struct key *k)
 {
-	return k->type == EMOJI ? !cfg.desktop : k->type == MODIFIER ? cfg.desktop : k->type == ALTGR ? have_altgr : k->code == KEY_102ND && k->type == CHAR ? have_102nd
-	     : k->code == KEY_RO && k->type == CHAR ? have_ro : true;
+	switch (k->type) {
+	case EMOJI: return !cfg.desktop;
+	case MODIFIER: return cfg.desktop;
+	case ALTGR: return have_altgr;
+	default: return k->code == KEY_102ND ? have_102nd : k->code == KEY_RO ? have_ro : true;
+	}
 }
 
 static void layout(void)
@@ -571,9 +576,11 @@ static void end_oneshots(void)
 		shift &= 4;
 	if ((altgr & 3) == 1)
 		altgr &= 4;
-	for (int i = 0; i < NMODS; i++)
+	for (int i = 0; i < NMODS; i++) {
 		if ((mods[i] & 3) == 1)
 			mods[i] &= 4;
+		mod_used[i] = true;
+	}
 	shift_used = true;
 }
 
@@ -829,6 +836,19 @@ static void slot_clear(struct slot *s)
 	dirty = true;
 }
 
+/* It is gone in the middle of a press, as when KDE takes a finger's swipe over. */
+static void slot_drop(struct slot *s)
+{
+	if (s->toggle_held)
+		shift = 0;
+	if (s->mod) {
+		mods[s->mod - 1] = 0;
+		mods_sync(); /* a locked one is really held down */
+	}
+	*s = (struct slot){0};
+	dirty = true;
+}
+
 /* Has a second meaning when held, so the first one waits for the release. */
 static bool holds(const struct key *k)
 {
@@ -860,8 +880,9 @@ static void slot_commit(struct slot *s)
 		} else {
 			run("exec plasma-emojier");
 		}
-	} else if (k && s->mod) {
-		mods[s->mod - 1] &= 3; /* used while held: off, otherwise still on for the next key */
+	} else if (k && s->mod) { /* used while held: off, otherwise still on for the next key */
+		int m = s->mod - 1;
+		mods[m] = k->type != MODIFIER ? mods[m] & 3 : mod_used[m] ? 0 : cycle(mods[m]);
 		mods_sync();
 	} else if (k && !s->typed) {
 		type_key(k);
@@ -896,12 +917,10 @@ static void slot_down(struct slot *s, struct key *k)
 	s->down = k;
 	if (k->type == MODIFIER) { /* like Shift: for the next key, locked, off; or for as long as it is held */
 		int m = mod_of(k);
-		mods[m] = cycle(mods[m]);
-		if (mods[m])
-			mods[m] |= 4;
+		mods[m] |= 4;
+		mod_used[m] = false;
 		s->mod = 1 + m;
 		s->typed = true;
-		mods_sync();
 		return;
 	}
 	/* With Ctrl, Alt or Super a letter is a command: typed at once, so that it does not
@@ -1209,9 +1228,9 @@ static void controller_visible(void)
 		type_key(find_key(SPACE));
 	}
 	if (pressed & B(BI_X)) {
+		x_due = one_shot() ? 0 : now_ms() + LONG_PRESS; /* as in slot_down() */
 		flash(find_key(BACKSPACE));
 		type_key(find_key(BACKSPACE));
-		x_due = now_ms() + LONG_PRESS;
 	}
 	if (released & B(BI_X))
 		x_due = 0;
@@ -1296,8 +1315,7 @@ static void controller_event(void)
 	else if (chord && visible) {
 		hide();
 		closed_by_chord = now_ms();
-	}
-	else if (chord && !visible)
+	} else if (chord)
 		show();
 	else if (visible)
 		controller_visible();
@@ -1315,10 +1333,10 @@ static bool stay_away(void)
 /* Real buttons. The Deck also reports thumbs that merely rest on a trackpad or a stick. */
 #define PRESSED ((B(BI_LPAD_TOUCH) - 1) | B(BI_L3) | B(BI_R3) | B(BI_L4) | B(BI_R4) | B(BI_QAM))
 
-/* Steam can be told to use the layout of a certain app instead of
- * its desktop layout. So while we are open it gets that of its own interface, 769: the buttons
- * are actions for that interface, so nothing else gets keys or clicks. Seen on a Deck: no clicks,
- * X does not open Steam's keyboard, and it changes at once. The mouse still moves, see the shield.
+/* Steam can be told to use the layout of a certain app instead of its desktop layout. So while
+ * we are open it gets that of its own interface, 769: the buttons are actions for that interface,
+ * so nothing else gets keys or clicks. Seen on a Deck: no clicks, X does not open Steam's
+ * keyboard, and it changes at once. The mouse may still move, see the shield.
  * A small process does the telling, one after the other, and gives Steam its desktop layout back
  * when we are gone, even after a crash. First 413080, the desktop layout itself: after 0 alone
  * Steam changes nothing until it notices another window, and on Wayland it notices only some. */
@@ -1356,16 +1374,18 @@ static void steam_teller(int line)
 	signal(SIGINT, go_on);
 	signal(SIGHUP, go_on);
 	sigprocmask(SIG_SETMASK, &none, NULL);
-	char c, want = 0, is = 2;
+	char c, want = 2, is = 2; /* 2: nobody has said yet */
 	for (ssize_t n = 1; n > 0;) {
 		struct pollfd more = {3, POLLIN, 0};
 		bool close_it = false;
 		do { /* only the last wish counts */
 			n = read(3, &c, 1);
-			if (n > 0 && c == TELL_CLOSE)
-				close_it = true;
+			if (n <= 0)
+				want = want == 2 ? 2 : 0; /* we are gone: its own layout, if it ever got ours */
+			else if (c == TELL_CLOSE)
+				close_it = true; /* says nothing about the layout */
 			else
-				want = n > 0 && c;
+				want = c;
 		} while (n > 0 && poll(&more, 1, 0) > 0);
 		if (close_it)
 			steam_tell("close/keyboard");
@@ -1406,7 +1426,6 @@ static void hush(bool on)
 
 /* With Steam we only listen, and give the controller nothing but vibration. Steam may move the
  * mouse with the trackpads all the same, see the shield. */
-static void hide(void);
 static void combine(void);
 static void show_names_of(enum pad_kind k);
 static bool thumbs;		/* a thumb is on a trackpad that Steam uses too */
@@ -1730,7 +1749,7 @@ static void hid_lost(void)
 	combine();
 	prev_deck = deck;
 	for (int i = S_PAD; i <= S_RIGHT; i++)
-		slots[i] = (struct slot){0};
+		slot_drop(&slots[i]);
 	grips(0);
 	x_due = nav_due = 0;
 	nav_dir = 0;
@@ -1884,14 +1903,14 @@ static void icon_hide(cairo_t *c, double cx, double cy)
 }
 
 /* What is printed on the buttons of the controller in use. */
-enum { N_L2, N_R2, N_L3, N_X, N_Y, N_B, N_L1, N_R1 };
+enum { N_L2, N_R2, N_L3, N_X, N_Y, N_L1, N_R1 };
 static const char *button(int n)
 {
-	static const char *names[][8] = {
-		[KIND_DECK] = {"L2", "R2", "L3", "X", "Y", "B", "L1", "R1"},
-		[KIND_XBOX] = {"LT", "RT", "LS", "X", "Y", "B", "LB", "RB"},
-		[KIND_SONY] = {"L2", "R2", "L3", "□", "△", "○", "L1", "R1"},
-		[KIND_NINTENDO] = {"ZL", "ZR", "LS", "Y", "X", "A", "L", "R"},
+	static const char *names[][7] = {
+		[KIND_DECK] = {"L2", "R2", "L3", "X", "Y", "L1", "R1"},
+		[KIND_XBOX] = {"LT", "RT", "LS", "X", "Y", "LB", "RB"},
+		[KIND_SONY] = {"L2", "R2", "L3", "□", "△", "L1", "R1"},
+		[KIND_NINTENDO] = {"ZL", "ZR", "LS", "Y", "X", "L", "R"},
 	};
 	return names[pad_kind][n];
 }
@@ -1947,7 +1966,6 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 	bool l_free = !slots[S_LEFT].active || !cfg.trigger_click;
 	bool r_free = !slots[S_RIGHT].active || !cfg.trigger_click;
 	double low = y + h - 14, bl = y + h - 12;
-	/* the back buttons, on the keys that do the same */
 	/* What holding a key does, and the back button for the same: small, bottom right, where
 	 * other keys have their AltGr character. The top of a key is for Shift, as in Steam. */
 	const char *back = m == CTRL ? "L4" : m == ALT ? "R4" : m == SUPER ? "L5" : k->type == TAB ? "R5" : NULL;
@@ -1982,9 +2000,7 @@ static void draw_key(cairo_t *c, struct key *k, int64_t now)
 		}
 		char main[16], alt[16], ag[16];
 		key_label(k->code, shift, caps, altgr, main, sizeof main);
-		if (is_letter(k->code) || altgr) {
-			text(c, main, 18, weight, x, w, .5, cy);
-		} else if (shift) {
+		if (is_letter(k->code) || altgr || shift) {
 			text(c, main, 18, weight, x, w, .5, cy);
 		} else {
 			text(c, main, 18, weight, x, w, .5, cy + 7);
@@ -2126,13 +2142,15 @@ static void draw_right(cairo_t *c, int64_t now)
 	cairo_push_group(c);
 	look = looks[1];
 	draw_board(c, now);
-	cairo_pattern_t *right = cairo_pop_group(c), *fade = cairo_pattern_create_linear(panel_w * .45, 0, panel_w * .55, 0);
+	cairo_pattern_t *right = cairo_pop_group(c);
+	cairo_pattern_t *fade = cairo_pattern_create_linear(panel_w * .45, 0, panel_w * .55, 0);
 	cairo_pattern_add_color_stop_rgba(fade, 0, 0, 0, 0, 0);
 	cairo_pattern_add_color_stop_rgba(fade, 1, 0, 0, 0, 1);
 	cairo_set_antialias(c, CAIRO_ANTIALIAS_NONE); /* no seams between the rows */
 	for (int r = 0; r < ROWS; r++) {
 		bool soft = fade_all || r == ROWS - 1; /* the space bar is for both */
-		double from = soft ? near : panel_w, y = r ? 2 + r * ROW_H : 0, end = r == ROWS - 1 ? PANEL_H + 1 : 2 + (r + 1) * ROW_H;
+		double from = soft ? near : panel_w, y = r ? 2 + r * ROW_H : 0;
+		double end = r == ROWS - 1 ? PANEL_H + 1 : 2 + (r + 1) * ROW_H;
 		for (int i = row_start[r]; i < row_start[r + 1]; i++)
 			if (shown(&keys[i]) && !soft && !left_hand(&keys[i]))
 				from = fmin(from, keys[i].x);
@@ -2259,7 +2277,6 @@ static struct buffer *buffer_get(int w, int h)
 	return NULL;
 }
 
-static void render(void);
 static void frame_done(void *d, struct wl_callback *cb, uint32_t t)
 {
 	(void)d, (void)t;
@@ -2372,9 +2389,9 @@ static struct wl_buffer *blank_buffer(void)
 	return blank;
 }
 
-/* The shield: invisible, over the whole screen. While a thumb types on a trackpad, Steam
- * still moves and clicks the mouse with it. The shield catches that, so nothing below is
- * clicked. Without a thumb it lets everything through. */
+/* The shield: invisible, over the whole screen. While a thumb types on a trackpad, Steam may
+ * still move the mouse with it, or click. The shield catches that, so nothing below notices.
+ * Without a thumb it lets everything through. */
 static struct shield {
 	struct wl_surface *surface;
 	struct zwlr_layer_surface_v1 *layer;
@@ -2914,14 +2931,8 @@ static void t_frame(void *d, struct wl_touch *t) { (void)d, (void)t; }
 static void t_cancel(void *d, struct wl_touch *t)
 {
 	(void)d, (void)t;
-	for (int i = S_TOUCH; i < NSLOTS; i++) {
-		if (slots[i].toggle_held)
-			shift = 0;
-		if (slots[i].mod)
-			mods[slots[i].mod - 1] = 0;
-		slots[i] = (struct slot){0};
-	}
-	dirty = true;
+	for (int i = S_TOUCH; i < NSLOTS; i++)
+		slot_drop(&slots[i]);
 }
 static void t_shape(void *d, struct wl_touch *t, int32_t i, wl_fixed_t a, wl_fixed_t b)
 { (void)d, (void)t, (void)i, (void)a, (void)b; }
@@ -2983,8 +2994,7 @@ static void p_leave(void *d, struct wl_pointer *p, uint32_t se, struct wl_surfac
 	ptr_shield = NULL;
 	ptr_serial = 0;
 	ptr_moved = false;
-	slots[S_POINTER] = (struct slot){0};
-	dirty = true;
+	slot_drop(&slots[S_POINTER]);
 }
 static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y)
 {
@@ -3085,7 +3095,7 @@ static void seat_caps(void *d, struct wl_seat *s, uint32_t have)
 		ptr_serial = 0;
 		wl_pointer_destroy(wl_ptr);
 		wl_ptr = NULL;
-		slots[S_POINTER] = (struct slot){0};
+		slot_drop(&slots[S_POINTER]);
 	}
 	if (have & WL_SEAT_CAPABILITY_TOUCH && !wl_tch) {
 		wl_tch = wl_seat_get_touch(s);
@@ -3213,7 +3223,7 @@ static int steam_keyboard_is(sd_bus_message *m, void *d, sd_bus_error *e)
 		steam_wish(TELL_CLOSE);
 		take_until = now_ms() + TAKE_TIME;
 		steam_keyboard = false;
-		if (!closed_by_chord || now_ms() > closed_by_chord + TAKE_TIME)
+		if (now_ms() > closed_by_chord + TAKE_TIME)
 			show();
 	} else if (steam_keyboard && (visible || panel)) {
 		hide();
@@ -3257,19 +3267,20 @@ static void watch_steam_keyboard(bool on)
 	sd_bus_flush(bus);
 }
 
-static void with_steam_changed(void)
-{
-	if (!steam_running)
-		return;
-	watch_steam_keyboard(cfg.with_steam);
-	shield_close();
-	if (stay_away())
-		hide();
-	else
-		shield_open();
-}
-
 /* ================= environment ================= */
+
+/* Steam starts games with "reaper SteamLaunch AppId=...". A music program is called reaper too. */
+static bool steam_launched(const char *pid)
+{
+	char path[300], args[512] = "";
+	snprintf(path, sizeof path, "/proc/%s/cmdline", pid);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	ssize_t n = read(fd, args, sizeof args);
+	close(fd);
+	return n > 0 && memmem(args, n, "SteamLaunch", 11);
+}
 
 static bool find_steam(void)
 {
@@ -3278,7 +3289,7 @@ static bool find_steam(void)
 		return false;
 	bool found = false, game = false;
 	const char *own = getenv("THUMBDECK_TEST_REAPER"); /* tests side by side must not see each other's */
-	const char *reaper = own ? own : "reaper"; /* Steam starts games with it */
+	const char *reaper = own ? own : "reaper";
 	struct dirent *e;
 	while ((e = readdir(d))) {
 		if (!isdigit((unsigned char)*e->d_name))
@@ -3291,10 +3302,10 @@ static bool find_steam(void)
 		ssize_t n = read(fd, name, sizeof name - 1);
 		close(fd);
 		if (n > 0)
-			name[n] = 0;
-		found |= !strcmp(name, "steam\n");
-		game |= *name && !strncmp(name, reaper, strlen(name) - 1) && !reaper[strlen(name) - 1];
-		if (!strcmp(name, "systemsettings\n") || !strcmp(name, "kcmshell6\n"))
+			name[n - 1] = 0; /* without the end of the line */
+		found |= !strcmp(name, "steam");
+		game |= !strcmp(name, reaper) && steam_launched(e->d_name);
+		if (!strcmp(name, "systemsettings") || !strcmp(name, "kcmshell6"))
 			settings_seen = now_ms();
 	}
 	closedir(d);
@@ -3352,8 +3363,8 @@ static void load_config(void)
 						cfg.theme[hand] = i;
 		} else if (!strcmp(name, "stick_rest"))
 			cfg.rest = 1000 * fmax(0, fmin(10, strtod(val, NULL)));
-		else if (!strncmp(name, "tint_", 5))
-			; /* until 0.14: the themes of each hand took their place */
+		else if (!strncmp(name, "tint_", 5) || !strcmp(name, "steam_grips"))
+			; /* gone since 0.15 and 0.20 */
 		else if (!strcmp(name, "sticks"))
 			cfg.sticks = atoi(val);
 		else if (!strcmp(name, "with_steam"))
@@ -3682,8 +3693,8 @@ int main(int argc, char **argv)
 			timeout = until(release_time + 1, timeout, now);
 		/* A gamepad's stick can report all the time during a game. While hidden,
 		 * look 20 times a second at most, and not at all when nothing comes in. */
-		bool look = visible || releasing || now >= pads_next;
-		if (!look)
+		bool pads_too = visible || releasing || now >= pads_next;
+		if (!pads_too)
 			timeout = until(pads_next, timeout, now);
 		struct pollfd p[6 + PAD_FDS] = {{wl_display_get_fd(display), POLLIN, 0}, {sfd, POLLIN, 0},
 				     {visible ? buzzer() : -1, POLLIN, 0}, {visible && !test_mode ? typer : -1, POLLIN, 0},
@@ -3694,12 +3705,12 @@ int main(int argc, char **argv)
 			bus = NULL;
 			p[4].fd = -1;
 		}
-		if (look)
+		if (pads_too)
 			pads_poll(p + 6);
-		if (poll(p, look ? 6 + PAD_FDS : 6, timeout) < 0 && errno != EINTR)
+		if (poll(p, pads_too ? 6 + PAD_FDS : 6, timeout) < 0 && errno != EINTR)
 			break;
 		bool pad_news = false;
-		for (int i = 6; look && i < 6 + PAD_FDS; i++)
+		for (int i = 6; pads_too && i < 6 + PAD_FDS; i++)
 			pad_news |= p[i].revents != 0;
 		if (p[0].revents & POLLIN)
 			wl_display_read_events(display);
@@ -3715,7 +3726,8 @@ int main(int argc, char **argv)
 				if (si.ssi_signo == SIGHUP) { /* changed in the settings window */
 					hide();
 					load_config();
-					with_steam_changed();
+					if (steam_running)
+						watch_steam_keyboard(cfg.with_steam);
 				} else if (visible)
 					hide();
 				else

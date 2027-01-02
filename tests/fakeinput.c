@@ -1,5 +1,5 @@
 /* Test helper for KWin: simulated finger, mouse and key presses. Reads lines:
- * "td X Y" / "tm X Y" / "tu" finger down/move/up, "m X Y" move mouse, "c" click, "k CODE" key tap. */
+ * "td X Y" / "tm X Y" / "tu" / "tc" finger down/move/up/taken over by KDE, "m X Y" move mouse, "c" click, "k CODE" key tap. */
 #include <linux/input-event-codes.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +35,8 @@ int main(void)
 		} else if (sscanf(line, "tm %d %d", &x, &y) == 2) {
 			org_kde_kwin_fake_input_touch_motion(fi, 1, wl_fixed_from_int(x), wl_fixed_from_int(y));
 			org_kde_kwin_fake_input_touch_frame(fi);
+		} else if (!strncmp(line, "tc", 2)) {
+			org_kde_kwin_fake_input_touch_cancel(fi);
 		} else if (!strncmp(line, "tu", 2)) {
 			org_kde_kwin_fake_input_touch_up(fi, 1);
 			org_kde_kwin_fake_input_touch_frame(fi);

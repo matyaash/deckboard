@@ -1,4 +1,5 @@
-# Thumbdeck settings. Restart Thumbdeck after changing them.
+# Thumbdeck settings. Most are also in a window: Shift + globe on the keyboard. After changing
+# this file by hand run: ~/.local/share/thumbdeck/current/setup.sh restart
 
 # bottom or top
 position = bottom
@@ -7,8 +8,7 @@ size = compact
 # the bottom row: steam, or desktop with real Ctrl, Super and Alt keys
 bottom_row = steam
 # the colors of the keys each hand reaches: steam, system (KDE's colors), black, abyss, ember, catppuccin,
-# solarized, gruvbox, dracula, everforest, custom_1 or custom_2. Make the custom ones in the
-# window of the AppImage.
+# solarized, gruvbox, dracula, everforest, custom_1 or custom_2 (made in that window)
 theme_left = steam
 theme_right = steam
 # trackpad reach: higher means less thumb movement (0.5 to 4)
@@ -23,7 +23,6 @@ steam_x = 1
 # 1 = like the Deck's trackpads, each with its own cursor; LT / RT press the key
 # 0 = the left stick moves the highlight from key to key, like the D-pad
 sticks = 1
-# Shift + globe on the keyboard opens a window for the settings below, and for themes, size, haptics and with_steam.
 # seconds that a stick let go rests on the key in the middle; the triggers type there meanwhile
 stick_rest = 2
 # 1 = back buttons: L4 Ctrl, R4 Alt, L5 Meta, R5 Esc (Steam's keyboard has none of these)

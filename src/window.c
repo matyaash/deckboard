@@ -1,6 +1,6 @@
-/* The window of the AppImage: introduction, installing, settings with a preview, updating, removing.
- * Part of main.c, as the preview is drawn by the very code that draws the keyboard.
- * packaging/appimage.sh runs it and does the work. */
+/* The window: introduction, installing, settings with a preview, updating, removing. Part of
+ * main.c, as the preview is drawn by the very code that draws the keyboard. The AppImage opens
+ * it (packaging/appimage.sh, which does the work), and so do the keyboard and the app menu. */
 #include "xdg-decoration-unstable-v1.h"
 #include "xdg-shell.h"
 
@@ -339,7 +339,7 @@ static void draw_settings(cairo_t *c)
 			n++;
 		color(c, COL_TEXT, .7);
 		if (explain[s]) /* the others speak for themselves */
-			text(c, explain[s], 12.5, PANGO_WEIGHT_NORMAL, x, WIN_W - EDGE - x, 0, y - 12);
+			text(c, explain[s], 12.5, PANGO_WEIGHT_NORMAL, x, WIN_W - EDGE - x, 0, y - 9); /* nearer to its own row */
 		color(c, COL_TEXT, 1);
 		text(c, settings[s].title, 15, PANGO_WEIGHT_NORMAL, EDGE, 250, 0, y + 16);
 		double w = (WIN_W - EDGE - x + 3) / n;
@@ -416,7 +416,10 @@ static void draw_window(cairo_t *c)
 		card(c, EDGE + w + 16, 304, w, 112, "Tapping a text field", "The window makes room, so you always see what you type.");
 		color(c, COL_TEXT, .6);
 		text(c, "GOOD TO KNOW", 13, PANGO_WEIGHT_BOLD, EDGE, INNER, 0, 446);
-		para(c, "Hold the smiley, globe or Paste key for Ctrl, Alt or Super, and Tab for Esc.\n"
+		para(c, cfg.desktop ? "Hold Tab for Esc. Fn shows the F keys and arrows.\n"
+			"Hold the globe for emoji, or slide to the cogwheel for the settings.\n"
+			"A tap on it switches between the languages you set up in KDE."
+			: "Hold the smiley, globe or Paste key for Ctrl, Alt or Super, and Tab for Esc.\n"
 			"Shift + Paste shows the F keys and arrows. Shift + globe opens the settings.\n"
 			"The globe switches between the languages you set up in KDE.", 15, EDGE, 462, INNER, .85);
 		button_at(c, "Back", right - 290, ASIDE_Y, 140, BACK, false);
@@ -954,7 +957,6 @@ static const struct wl_keyboard_listener win_keys = {k_keymap, k_enter, wk_leave
 
 /* ---------- Wayland ---------- */
 
-static void win_draw(void);
 static void win_frame(void *d, struct wl_callback *cb, uint32_t t)
 {
 	(void)d, (void)t;
@@ -1150,8 +1152,9 @@ static void win_global(void *d, struct wl_registry *r, uint32_t name, const char
 static void win_global_gone(void *d, struct wl_registry *r, uint32_t name) { (void)d, (void)r, (void)name; }
 static const struct wl_registry_listener win_registry = {win_global, win_global_gone};
 
-/* mode: "" for a first install; "choose" from the keyboard; "steam" in its place while Steam runs; "settings" when a package installed it; "manage" when installed; "update" when another version is
- * installed; "now" to go and install without asking, as that was done already. */
+/* mode: "" for a first install; "choose" from the keyboard; "steam" in its place while Steam runs;
+ * "settings" when a package installed it; "manage" when installed; "update" when another version
+ * is; "now" to go and install without asking, as that was done already. */
 static int window_main(const char *mode, const char *version)
 {
 	prctl(PR_SET_NAME, "thumbdeck-setup"); /* setup.sh looks whether "thumbdeck" runs */

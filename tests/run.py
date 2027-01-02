@@ -248,6 +248,8 @@ def test_held_after_oneshot():
         d.down(b); time.sleep(sec); d.up(b); d.left(); d.right()
     for x, row, name in ((385, 3, "c"), (1180, 0, "Bksp"), (905, 4, "Left")):
         press(55, 4, .55); press(x, row, 1); check(f"Ctrl once, then {name} held", d.keys(), f"+Ctrl {name} -Ctrl")
+    for b, x, row, name in (("X", 55, 4, "+Ctrl Bksp -Ctrl"), ("X", 55, 3, "+Shift Bksp -Shift")): # Ctrl needs a long press, Shift does not
+        press(x, row, .55); d.keys(); d.down(b); time.sleep(1); d.up(b); check(f"on for one key, then the {b} button held", d.keys(), name)
     press(905, 4, 1); n = d.keys().split(); check("without it an arrow repeats", len(n) > 2 and set(n) == {"Left"}, True)
     d.down("L4"); press(1180, 0, 1); d.up("L4"); n = d.keys().split(); check("and with the back button held it repeats with Ctrl", (n[0], n[-1], len(n) > 4), ("+Ctrl", "-Ctrl", True))
     d.close()
@@ -265,6 +267,7 @@ def test_steam_and_failures():
     toggle = lambda: (subprocess.run([BIN, "toggle"], env=d.env, timeout=3), time.sleep(.5))
     d.chord(); check("side by side: STEAM+X is Steam's", d.visible(), False); check("closed: the controller is left alone", P("hid") in fds(), False)
     os.read(d.hid, 65536) # a real controller does not store what nobody reads
+    shields = lambda: sum('"thumbdeck-shield"' in l for l in open(P("log"))); n = shields(); d.proc.send_signal(signal.SIGHUP); time.sleep(.5); check("settings saved while closed: nothing is laid over the screen", shields() - n, 0)
     n = len(d.reports()); toggle(); check("the app menu opens it", d.visible(), True); d.shot("with-steam")
     d.tap("Y", "X", "R2"); check("with all controls", d.keys(), "Space Bksp Enter")
     d.left(*L(KX["w"], ROW[1])); d.right(*R(KX["l"], ROW[2])); d.tap("LCLICK"); d.tap("R2"); d.tap("L2"); check("the trackpads type, clicked or with L2 and R2", d.keys(), "w l w")
@@ -343,10 +346,11 @@ def test_thumbdeck_only():
     d.down("STEAM", "X"); time.sleep(.2); d.up("X"); time.sleep(.3); check("STEAM + X closes it too, again waiting for STEAM", (d.visible(), d.keys(), told()[3:]), (False, "", ["769"]))
     d.up("STEAM"); time.sleep(.4); check("and then", told()[3:], ["769", "413080", "0"])
     n = len(told()); d.down("STEAM", "X"); d.up("X"); time.sleep(.2); d.down("X"); d.up("X"); time.sleep(.2); d.up("STEAM"); time.sleep(.3); check("twice while STEAM is held: open and closed, Steam's layout never changes", (d.visible(), d.keys(), told()[n:]), (False, "", []))
-    REAPER = P(env["THUMBDECK_TEST_REAPER"]); shutil.copy("/bin/sleep", REAPER); game = subprocess.Popen([REAPER, "30"]); time.sleep(.5); n2 = len(told()); d.chord(); time.sleep(.3); check("a Steam game runs: STEAM + X is Steam's", (d.visible(), told()[n2:]), (False, [])); os.read(d.hid, 65536) # a real controller does not store what nobody reads
+    REAPER = P(env["THUMBDECK_TEST_REAPER"]); shutil.copy("/bin/sleep", REAPER); music = subprocess.Popen([REAPER, "30"]); time.sleep(.5); d.chord(); time.sleep(.3); check("a music program called reaper is no Steam game", d.visible(), True); d.chord(); time.sleep(.5); music.kill(); music.wait()
+    game = subprocess.Popen(["SteamLaunch", "30"], executable=REAPER); time.sleep(.5); n2 = len(told()); d.chord(); time.sleep(.3); check("a Steam game runs: STEAM + X is Steam's", (d.visible(), told()[n2:]), (False, [])); os.read(d.hid, 65536) # a real controller does not store what nobody reads
     w = subprocess.Popen([BIN, "toggle"], env=d.env); time.sleep(.8); check("the app menu only says why", (d.visible(), w.poll(), told()[n2:]), (False, None, [])); d.shot("menu-steam-game"); w.terminate(); w.wait(3)
     game.kill(); game.wait(); time.sleep(.5); d.held = set(); d.send(); d.keys()
-    toggle(d); game = subprocess.Popen([REAPER, "30"]); time.sleep(.8); check("a Steam game starts while it is open: it closes, Steam gets its own back", (d.visible(), told()[-3:]), (False, ["769", "413080", "0"])); game.kill(); game.wait(); time.sleep(.5)
+    toggle(d); game = subprocess.Popen(["SteamLaunch", "30"], executable=REAPER); time.sleep(.8); check("a Steam game starts while it is open: it closes, Steam gets its own back", (d.visible(), told()[-3:]), (False, ["769", "413080", "0"])); game.kill(); game.wait(); time.sleep(.5)
     for i in range(5): toggle(d)
     time.sleep(.9); check("opened and closed quickly: the last one counts", (d.visible(), told()[-1]), (True, "769"))
     helper = lambda: int(subprocess.run(["pgrep", "-P", str(d.proc.pid)], capture_output=True, text=True).stdout.split()[0])
@@ -612,6 +616,9 @@ def test_desktop_row():
     lp(CTRL, 4); lp(CTRL, 4); lp(KX["q"], 1); lp(KX["w"], 1); lp(CTRL, 4); lp(KX["q"], 1); check("desktop row: twice locks, a third time is off", d.keys(), "+Ctrl q w -Ctrl q")
     d.left(*L(CTRL, ROW[4])); d.down("LCLICK"); rp(KX["l"], 2); rp(KX["p"], 1); d.up("LCLICK"); d.left(); rp(KX["l"], 2)
     check("desktop row: held, it is for as long as that", d.keys(), "+Ctrl l -Ctrl +Ctrl p -Ctrl l")
+    for on in 1, 2: # for the next key, or locked
+        for _ in range(on): lp(CTRL, 4)
+        d.left(*L(CTRL, ROW[4])); d.down("LCLICK"); rp(KX["l"], 2); d.up("LCLICK"); d.left(); rp(KX["p"], 1); check("desktop row: held while it is " + ("on" if on == 1 else "locked") + ", it is off afterwards", d.keys(), "+Ctrl l -Ctrl p")
     lp(CTRL, 4, .6); lp(KX["q"], 1); check("desktop row: a long press alone is still for the next key", d.keys(), "+Ctrl q -Ctrl")
     d.down("L4"); rp(KX["l"], 2); d.up("L4"); check("desktop row: back buttons as before", d.keys(), "+Ctrl l -Ctrl")
     rp(FN, 4); d.shot("desktop-fn"); lp(KX["1"], 0); rp(LEFT_KEY, 4); rp(RIGHT_KEY, 4); lp(ALT, 4); lp(385, 0); rp(FN, 4); lp(KX["1"], 0)
@@ -717,7 +724,7 @@ def test_window_pad():
     for _ in range(12):
         if state()[1] in (88, 89): break
         pad("l")
-    hue = lambda: d.pixel(160 + 24 + 219, 75 + 334 + 2); field = state()[1]; pad("l", 3); at = state()[1]; check("pad: to the color square", at, 88)
+    pad("l", 3); at = state()[1]; check("pad: to the color square", at, 88)
     before = d.pixel(160 + 24 + 100, 75 + 62 + 250); pad("A"); ev((3, 17, -1)); time.sleep(1.4); ev((3, 17, 0)); d.shot("pad-color"); check("pad: A, then the D-pad changes the color", (state(), d.pixel(160 + 24 + 100, 75 + 62 + 250) != before), ((12, 88), True))
     pad("A"); pad("r"); check("pad: A ends that", state(), (12, 89)); pad("A"); pad("d", 3); pad("B"); check("pad: B too, on the bar", state(), (12, 89)); check("pad: B then goes back to the themes", pad("B")[0], 11)
     check("pad: B does not lose the changes", (pad("B"), pad("B"), "custom" in open(conf).read()), ((11, 5), (11, 5), False)); pad("l"); check("pad: Keep is next to it", state(), (11, 6)); pad("A"); check("pad: and forgets them", (w.wait(3), "custom" in open(conf).read()), (0, False))
@@ -735,7 +742,7 @@ def test_window_pad():
     o.terminate(); o.wait(); w.terminate(); w.wait(); os.close(f); check("pad: the keyboard did not notice", (d.keys(), d.visible()), ("", False)); d.close()
 
 def test_themes():
-    conf = lambda: open(P("cfg/thumbdeck/config")).read(); top = 800 - 239
+    top = 800 - 239
     import re
     lum = lambda c: sum(k * (v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), ((c >> s & 255) / 255 for s in (16, 8, 0))))
     con = lambda a, b: (max(lum(a), lum(b)) + .05) / (min(lum(a), lum(b)) + .05); mix = lambda a, b, t: sum(round((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s for s in (16, 8, 0))
@@ -872,12 +879,12 @@ def test_custom_themes():
     def start():
         if os.path.exists(P("window")): os.unlink(P("window"))
         w = subprocess.Popen([BIN, "window", "manage", "0.13.0"], env=e); d.wait(lambda: os.path.exists(P("window")) and len(state()) > 3); time.sleep(.2); return w
-    LEFT, RIGHT, CARD, EDIT, SW = 41, 42, 50, 64, 70; TWO, ALL, BACK, ON, UNDO, CC, CT, PASTE, SQ, HUE, PREV, DONE = range(80, 92)
+    LEFT, RIGHT, EDIT, SW = 41, 42, 64, 70; _, ALL, _, ON, UNDO, CC, CT, PASTE, SQ, HUE, _, DONE = range(80, 92)
     def theme(): go(CT, .3); return clip[0].split(",")
     w = start(); go(10); go(LEFT); d.shot("custom-cards"); check("custom: a new one opens the editor", go(EDIT), "editor"); d.shot("custom-new")
     check("custom: it begins with the theme that was there", theme(), "10202e 0a1420 050b13 e6f4f7 1fd1c1 8fb0bd".split())
     go(SQ); t = theme(); x, y = at(SQ); check("custom: the middle of the square", (t[4], [0x3a < max(bytes.fromhex(c)) < 0xa0 for c in (t[1],)]), ("1fd1c1", [True])); check("custom: the other colors follow the keys", len(set(t)), 6)
-    send(f"m {x} {y}", "d", f"m {x + 60} {y - 60}", f"m {x + 400} {y - 400}"); a = theme_now = None; send("u"); t2 = theme(); check("custom: dragging beyond the corner ends there", max(bytes.fromhex(t2[1])), 255)
+    send(f"m {x} {y}", "d", f"m {x + 60} {y - 60}", f"m {x + 400} {y - 400}", "u"); t2 = theme(); check("custom: dragging beyond the corner ends there", max(bytes.fromhex(t2[1])), 255)
     go(SW + 4); hx, hy = at(HUE); send(f"m {hx} {hy}", "d", f"m {hx} {hy - 500}", "u"); t = theme(); check("custom: the top of the bar is red", (bytes.fromhex(t[4])[0] > bytes.fromhex(t[4])[1] == bytes.fromhex(t[4])[2], t[1]), (True, t2[1])); go(CC, .3); check("custom: copy one color", clip[0], "#" + t[4])
     clip[0] = " #ff00AA\n"; go(PASTE, .3); check("custom: paste one", theme()[4], "ff00aa"); clip[0] = "hello"; go(PASTE, .3); check("custom: anything else is refused", theme()[4], "ff00aa")
     go(UNDO); check("custom: undo", theme()[0], "10202e"); go(ON); go(ON); check("custom: start from another theme", theme()[1], "202326")

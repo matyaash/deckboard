@@ -46,6 +46,20 @@ try:
         check(f"with_steam = 1 from the sample of {v} is switched off", ("\nwith_steam = 0\n" in s, "with_steam = 1\n" in s, s.endswith("haptics = 3\n")), (True, False, True))
         open(conf, "w").write(s.replace("with_steam = 0\n", "with_steam = 1\n")); sh(B + "/current")
         check("but stays on for who switches it on", "\nwith_steam = 1\n" in open(conf).read(), True)
+    old = """# Experimental: use Thumbdeck while Steam runs. 0 = off, use Steam's own keyboard (STEAM + X)
+# 1 = type with both trackpads (Steam keeps the buttons), touch or mouse
+# 2 = only touch or mouse
+# 3 = all controls: while Thumbdeck is open, Steam is told to use a layout that does nothing on the
+#     desktop, and gets its own back afterwards. X or STEAM + X opens Thumbdeck. Not while a Steam game runs
+with_steam = 3
+# With with_steam = 1: 1 = the back buttons work too. First switch off "Enable Back Grip
+# Buttons" in Steam (Settings > Controller > Desktop Layout), or they do both.
+steam_grips = 1
+# 1 = cover the taskbar, 0 = sit above it
+cover_panel = 1
+"""
+    open(conf, "w").write(old); sh(B + "/current"); s = open(conf).read(); sh(B + "/current")
+    check("the settings of 0.19.0 get the new comments", (s.splitlines()[3:], "which keyboard" in s, "side by side" in s, "only touch" in s, open(conf).read() == s), (["with_steam = 3", "# 1 = cover the taskbar, 0 = sit above it", "cover_panel = 1"], True, True, False, True))
     open(conf, "w").write("with_steam = 1\n"); sh(B + "/current"); check("own lines are never touched", open(conf).read(), "with_steam = 1\n")
     sh(B + "/current", "uninstall"); check("uninstall leaves only what is not ours", files(), mine)
     check("no empty settings folder either", os.path.exists(H + "/.config/thumbdeck"), False)

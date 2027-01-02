@@ -176,6 +176,7 @@ On a keyboard these are the arrow keys, Enter and Esc.
 | Stick cursor stays for | gamepads: for this long after you let go of a stick, its cursor stays on the middle key and its trigger still types. Then the trigger is Shift or Enter again. Off, 0.5, 1 or 2 seconds |
 | Size | compact, or standard: as large as Steam's keyboard |
 | Vibration | of the trackpads: off, light, normal, strong |
+| Bottom row | like Steam's, or [the desktop row](#the-desktop-row) with real Ctrl, Super and Alt keys |
 | Use with Steam | see [Together with Steam](#together-with-steam-experimental) |
 
 The standard size:
@@ -197,7 +198,7 @@ each key belongs to one stick. With trackpads, which overlap, the themes fade in
 
 ![A theme for each hand](images/colors.png)
 
-Two more you make yourself, in the window of the AppImage: pick a color for the keys and one for the highlight, and
+Two more you make yourself, in the same window: pick a color for the keys and one for the highlight, and
 the rest is made to fit, or choose all six. They can start from any other theme, and be copied and pasted.
 
 ![The editor for a custom theme](images/installer-custom.png)
@@ -280,13 +281,11 @@ The full history up to 0.20.0 is in [DEV_DIARY_V1.txt](DEV_DIARY_V1.txt).
 
     make && make test && make dist
     make build/test-fakeinput && dbus-run-session -- python3 tests/kde.py dist/thumbdeck-VERSION
-
     tests/pad_kernel.sh VMLINUZ JOYDEV_KO
 
-`packaging/make-appimage.sh` packs the AppImage. Pushing a new `VERSION` to `main` makes GitHub build and publish both.
-
-The last line tests gamepads on a real kernel in a small virtual machine (qemu).
-
 Needs wayland, cairo, pango, fontconfig, xkbcommon and systemd (D-Bus) development files; tests need sway and grim. The
-second line tests it as a virtual keyboard and needs Plasma 6.
+second line tests it as a virtual keyboard and needs Plasma 6. The last one tests gamepads on a real kernel in a small
+virtual machine (qemu).
+
+`packaging/make-appimage.sh` packs the AppImage. Pushing a new `VERSION` to `main` makes GitHub build and publish both.
 

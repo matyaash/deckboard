@@ -134,7 +134,7 @@ check() {
 		pgrep -r D,R,S -u "$(id -u)" -x thumbdeck >/dev/null || { echo "PROBLEM: Thumbdeck is not running. Last messages:"; tail -n 5 "$base/log" 2>/dev/null || true; ok=0; }
 	fi
 	if selected; then echo "Thumbdeck is the virtual keyboard selected in System Settings."; fi
-	pgrep -x steam >/dev/null && echo "Note: Steam is running, so STEAM + X opens Steam's keyboard. Thumbdeck is for when Steam is closed."
+	pgrep -x steam >/dev/null && echo "Note: Steam is running. Thumbdeck stays closed then, unless you choose otherwise in its settings (Use with Steam)."
 	[ $ok = 1 ] && echo "All checks passed."
 	return 0
 }
@@ -157,6 +157,12 @@ install)
 	[ -e "$conf" ] || { mkdir -p "$(dirname "$conf")"; cp "$here/config.example" "$conf"; }
 	# 0.6.0 to 0.8.1 wrote "with_steam = 1" here by themselves. Once only: the comment changes too.
 	sed -i '/^# .*0 = step aside completely/{N;s/^.*\nwith_steam = 1$/# 0 = Steam only, the default since 0.9.0\nwith_steam = 0/}' "$conf"
+	# Since 0.20.0 with_steam means something else. The comments of an older file would mislead.
+	sed -i -e "s/^# Experimental: use Thumbdeck while Steam runs\..*/# Experimental: which keyboard while Steam runs? In games started by Steam it is always Steam's./" \
+		-e "s/^# 1 = type with both trackpads (Steam.*/# 0 = Steam only; 1 = side by side: X and STEAM + X open Steam's, a text field opens Thumbdeck;/" \
+		-e 's/^# 2 = only touch or mouse$/# 3 = Thumbdeck only/;s/^with_steam = 2$/with_steam = 1/' \
+		-e '/^# 3 = all controls: while Thumbdeck is open/d;/^#     desktop, and gets its own back/d' \
+		-e '/^# With with_steam = 1: 1 = the back buttons/d;/^# Buttons" in Steam (Settings/d;/^steam_grips *=/d' "$conf"
 	write "$menu" <<EOF
 [Desktop Entry]
 Type=Application
